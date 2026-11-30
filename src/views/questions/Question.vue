@@ -38,7 +38,7 @@
         </el-button>
       </div>
 
-      <!-- ========== 两列卡片区域（替代原来table） ========== -->
+      <!-- ========== 两列卡片区域 ========== -->
       <div class="two-col-wrap">
         <!-- 左列：前5条 -->
         <div class="col-item">
@@ -55,7 +55,20 @@
               <span class="card-grade">{{ row.grade || '-' }}</span>
               <el-rate :model-value="row.difficulty || 0" disabled size="small" />
             </div>
-            <div class="card-content">{{ row.content }}</div>
+            
+            <!-- 题干渲染，使用 v-html 渲染 KaTeX -->
+            <div class="card-content" v-html="renderMath(row.content)"></div>
+            
+            <!-- 图片展示 -->
+            <div v-if="row.hasImage === 1 && row.imagePath" style="margin-bottom: 8px;">
+              <el-image 
+                style="width: 100%; max-height: 150px; border-radius: 4px;" 
+                :src="row.imagePath" 
+                :preview-src-list="[row.imagePath]"
+                fit="contain"
+              />
+            </div>
+
             <div class="card-foot">
               <span>来源：{{ row.source || '-' }}</span>
               <el-switch
@@ -74,6 +87,7 @@
             </div>
           </div>
         </div>
+        
         <!-- 右列：5条之后 -->
         <div class="col-item">
           <div class="col-title">题目组二</div>
@@ -89,7 +103,18 @@
               <span class="card-grade">{{ row.grade || '-' }}</span>
               <el-rate :model-value="row.difficulty || 0" disabled size="small" />
             </div>
-            <div class="card-content">{{ row.content }}</div>
+            <div class="card-content" v-html="renderMath(row.content)"></div>
+
+            <!-- 图片展示 -->
+            <div v-if="row.hasImage === 1 && row.imagePath" style="margin-bottom: 8px;">
+              <el-image 
+                style="width: 100%; max-height: 150px; border-radius: 4px;" 
+                :src="row.imagePath" 
+                :preview-src-list="[row.imagePath]"
+                fit="contain"
+              />
+            </div>
+
             <div class="card-foot">
               <span>来源：{{ row.source || '-' }}</span>
               <el-switch
@@ -162,6 +187,10 @@
             :rows="4"
             placeholder="支持 Markdown / LaTeX"
           />
+        </el-form-item>
+
+        <el-form-item v-if="formData.hasImage === 1" label="题图链接">
+          <el-input v-model="formData.imagePath" placeholder="输入图片 URL 或 OSS 地址" />
         </el-form-item>
 
         <!-- 选项编辑：单选、多选 -->
@@ -238,7 +267,7 @@
       </template>
     </el-dialog>
 
-    <!-- ========= 自定义删除确认弹窗（替换ElMessageBox） ========= -->
+    <!-- 删除确认弹窗 -->
     <el-dialog v-model="delConfirmVisible" title="删除确认" width="420px" center>
       <p>{{ delConfirmText }}</p>
       <template #footer>
@@ -252,6 +281,8 @@
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
+import katex from 'katex'
+import 'katex/dist/katex.min.css'
 import {
   getQuestionListApi,
   addQuestionApi,
@@ -262,6 +293,20 @@ import {
   updatePublishStatusApi
 } from '@/api/questions/question'
 import { getKnowledgePointTreeApi } from '@/api/questions/knowledgePoint'
+
+// ================= KaTeX 渲染核心 =================
+const renderMath = (text) => {
+  if (!text) return ''
+  // 匹配 $...$ 或 $$...$$
+  return text.replace(/(\$\$[\s\S]*?\$\$|\$[\s\S]*?\$)/g, (m) => {
+    const tex = m.startsWith('$$') ? m.slice(2, -2) : m.slice(1, -1)
+    try {
+      return katex.renderToString(tex, { throwOnError: false, displayMode: m.startsWith('$$') })
+    } catch (e) {
+      return m
+    }
+  })
+}
 
 const questionTypeOptions = [
   { value: 1, label: '单选' },
@@ -286,7 +331,6 @@ const total = ref(0)
 const selectedIds = ref([])
 const dialogVisible = ref(false)
 const formRef = ref(null)
-
 const kpTree = ref([])
 
 const formData = reactive({
@@ -312,20 +356,14 @@ const formRules = reactive({
   answer: [{ required: true, message: '请输入标准答案', trigger: 'blur' }]
 })
 
-// 删除确认弹窗相关
 const delConfirmVisible = ref(false)
-let delType = ref('single') // single / batch
+let delType = ref('single')
 let currentDelRow = ref(null)
 const delConfirmText = ref('确定要删除该题目吗？删除后不可恢复！')
 
-// 左右两列拆分：左 0~4（5条），右5~9
-const leftList = computed(() => tableData.value.slice(0,5))
-const rightList = computed(() => tableData.value.slice(5,10))
-
-// 单选/多选才需要编辑选项
+const leftList = computed(() => tableData.value.slice(0, 5))
+const rightList = computed(() => tableData.value.slice(5, 10))
 const showOptions = computed(() => formData.questionType === 1 || formData.questionType === 2)
-
-// 单选时，正确选项的下标
 const correctIndex = computed(() => formData.options.findIndex((o) => o.isCorrect === 1))
 
 const formatQuestionType = (type) => {
@@ -358,24 +396,14 @@ const resetQuery = () => {
   loadQuestionList()
 }
 
-// 卡片点击选中，替代原来selection-change
 const toggleSelect = (row) => {
   const idx = selectedIds.value.indexOf(row.id)
-  if(idx > -1){
-    selectedIds.value.splice(idx,1)
-  }else{
+  if (idx > -1) {
+    selectedIds.value.splice(idx, 1)
+  } else {
     selectedIds.value.push(row.id)
   }
 }
-
-// ==================== 选项操作 ====================
-
-const createDefaultOption = (label) => ({
-  optionLabel: label,
-  optionContent: '',
-  isCorrect: 0,
-  sortOrder: 0
-})
 
 const initDefaultOptions = () => {
   formData.options = ['A', 'B', 'C', 'D'].map((l, i) => ({
@@ -403,14 +431,12 @@ const removeOption = (idx) => {
   })
 }
 
-// 单选：只允许一个正确
 const setSingleCorrect = (idx) => {
   formData.options.forEach((o, i) => {
     o.isCorrect = i === idx ? 1 : 0
   })
 }
 
-// 题型切换时，选择题自动补默认选项
 const handleTypeChange = () => {
   if (showOptions.value && formData.options.length === 0) {
     initDefaultOptions()
@@ -419,8 +445,6 @@ const handleTypeChange = () => {
     formData.options = []
   }
 }
-
-// ==================== 弹窗操作 ====================
 
 const resetForm = () => {
   formData.id = null
@@ -451,7 +475,6 @@ const openEditDialog = async (row) => {
   const res = await getQuestionByIdApi(row.id)
   Object.assign(formData, res)
   if (!formData.options) formData.options = []
-  // ========= 重点修改：回显知识点 =========
   if (formData.knowledgePoints && Array.isArray(formData.knowledgePoints)) {
     formData.kpIds = formData.knowledgePoints.map(item => Number(item.id))
   } else if (!formData.kpIds) {
@@ -472,12 +495,9 @@ const submitForm = () => {
 
 const doSubmit = async () => {
   try {
-    // 构造提交数据
     const payload = { ...formData }
-    // ========= 重点修改：保证传给后端的 kpIds 是数字Long数组 =========
     payload.kpIds = formData.kpIds.map(Number)
 
-    // 非选择题不提交选项
     if (!showOptions.value) {
       payload.options = []
     } else {
@@ -514,18 +534,19 @@ const doSubmit = async () => {
   }
 }
 
-// ==================== 删除确认弹窗逻辑 ====================
 const openSingleDeleteConfirm = (row) => {
   delType.value = 'single'
   currentDelRow.value = row
   delConfirmText.value = '确定要删除该题目吗？删除后不可恢复！'
   delConfirmVisible.value = true
 }
+
 const openBatchDeleteConfirm = () => {
   delType.value = 'batch'
   delConfirmText.value = `确定要删除选中的 ${selectedIds.value.length} 道题目吗？`
   delConfirmVisible.value = true
 }
+
 const doDelAction = async () => {
   delConfirmVisible.value = false
   try {
@@ -547,7 +568,6 @@ const doDelAction = async () => {
   }
 }
 
-// ==================== 发布状态 ====================
 const handlePublishChange = async (row, val) => {
   try {
     const res = await updatePublishStatusApi(row.id, val)
@@ -571,79 +591,20 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.question-container {
-  padding: 20px;
-}
-.option-row {
-  display: flex;
-  align-items: center;
-  margin-bottom: 8px;
-}
-.two-col-wrap {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 20px;
-}
-.col-item {
-  border: 1px solid #e5e7eb;
-  border-radius: 8px;
-  padding: 12px;
-  max-height: 600px;
-  overflow-y: auto;
-}
-.col-title {
-  font-weight: bold;
-  font-size:15px;
-  margin-bottom:12px;
-  padding-bottom:8px;
-  border-bottom:1px solid #eee;
-}
-.question-card {
-  border:1px solid #dcdfe6;
-  border-radius:6px;
-  padding:10px;
-  margin-bottom:10px;
-  cursor: pointer;
-  transition: 0.2s;
-}
-.question-card:hover {
-  border-color:#409eff;
-  box-shadow: 0 2px 8px rgba(64,158,255,0.1);
-}
-.card-active {
-  background-color: #f0f7ff;
-  border-color:#409eff;
-}
-.card-head {
-  display:flex;
-  gap:8px;
-  align-items:center;
-  margin-bottom:6px;
-}
-.card-grade {
-  font-size:13px;
-  color:#666;
-}
-.card-content {
-  font-size:14px;
-  color:#333;
-  line-height:1.5;
-  margin-bottom:8px;
-  display:-webkit-box;
-  -webkit-line-clamp:2;
-  -webkit-box-orient:vertical;
-  overflow:hidden;
-}
-.card-foot {
-  display:flex;
-  justify-content:space-between;
-  align-items:center;
-  font-size:12px;
-  color:#888;
-  margin-bottom:8px;
-}
-.card-op {
-  display:flex;
-  gap:6px;
-}
+.question-container { padding: 20px; }
+.option-row { display: flex; align-items: center; margin-bottom: 8px; }
+.two-col-wrap { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.col-item { border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px; max-height: 600px; overflow-y: auto; }
+.col-title { font-weight: bold; font-size: 15px; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid #eee; }
+.question-card { border: 1px solid #dcdfe6; border-radius: 6px; padding: 10px; margin-bottom: 10px; cursor: pointer; transition: 0.2s; }
+.question-card:hover { border-color: #409eff; box-shadow: 0 2px 8px rgba(64, 158, 255, 0.1); }
+.card-active { background-color: #f0f7ff; border-color: #409eff; }
+.card-head { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+.card-grade { font-size: 13px; color: #666; }
+.card-content { font-size: 14px; color: #333; line-height: 1.5; margin-bottom: 8px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+/* 针对 KaTeX 的样式修正 */
+.card-content :deep(.katex) { font-size: 1.1em; }
+.card-content :deep(.katex-display) { margin: 0; display: inline-block; }
+.card-foot { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #888; margin-bottom: 8px; }
+.card-op { display: flex; gap: 6px; }
 </style>
