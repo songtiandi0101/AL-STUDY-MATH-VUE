@@ -38,85 +38,53 @@
         </el-button>
       </div>
 
-      <!-- ========== 两列卡片区域 ========== -->
-      <div class="two-col-wrap">
-        <!-- 左列：前5条 -->
-        <div class="col-item">
-          <div class="col-title">题目组一</div>
-          <div
-            v-for="(row,idx) in leftList"
-            :key="row.id"
-            class="question-card"
-            :class="{ 'card-active': selectedIds.includes(row.id) }"
-            @click="toggleSelect(row)"
-          >
-            <div class="card-head">
-              <el-tag size="small">{{ formatQuestionType(row.questionType) }}</el-tag>
-              <span class="card-grade">{{ row.grade || '-' }}</span>
-              <el-rate :model-value="row.difficulty || 0" disabled size="small" />
-            </div>
-            
-            <!-- 题干渲染，使用 v-html 渲染 KaTeX -->
-            <div class="card-content" v-html="renderMath(row.content)"></div>
-            
-            <!-- 图片展示 -->
-            <div v-if="row.hasImage === 1 && row.imagePath" style="margin-bottom: 8px;">
-              <el-image 
-                style="width: 100%; max-height: 150px; border-radius: 4px;" 
-                :src="row.imagePath" 
-                :preview-src-list="[row.imagePath]"
-                fit="contain"
-              />
-            </div>
+      <!-- ========== 单列卡片列表区域 ========== -->
+      <div class="single-col-wrap">
+        <div
+          v-for="row in tableData"
+          :key="row.id"
+          class="question-card"
+          :class="{ 'card-active': selectedIds.includes(row.id) }"
+          @click="toggleSelect(row)"
+        >
+          <!-- 卡片头部：标签、年级、难度 -->
+          <div class="card-head">
+            <el-tag size="small">{{ formatQuestionType(row.questionType) }}</el-tag>
+            <span class="card-grade">{{ row.grade || '-' }}</span>
+            <el-rate :model-value="row.difficulty || 0" disabled size="small" />
+          </div>
 
-            <div class="card-foot">
-              <span>来源：{{ row.source || '-' }}</span>
-              <el-switch
-                :model-value="row.isPublished"
-                :active-value="1"
-                :inactive-value="0"
-                active-text="发布"
-                inactive-text="草稿"
-                size="small"
-                @change.stop="(val) => handlePublishChange(row, val)"
-              />
-            </div>
-            <div class="card-op">
-              <el-button size="small" type="primary" @click.stop="openEditDialog(row)">编辑</el-button>
-              <el-button size="small" type="danger" @click.stop="openSingleDeleteConfirm(row)">删除</el-button>
+          <!-- 题干内容（带 KaTeX 渲染） -->
+          <div class="card-content" v-html="renderMath(row.content)"></div>
+          
+          <!-- 题干附图（如果有图） -->
+          <div v-if="row.hasImage === 1 && row.imagePath" style="margin: 10px 0;">
+            <el-image 
+              style="max-width: 300px; max-height: 200px; border-radius: 4px;" 
+              :src="row.imagePath" 
+              :preview-src-list="[row.imagePath]"
+              fit="contain"
+            />
+          </div>
+
+          <!-- 选项展示（单选/多选） -->
+          <div 
+            v-if="(row.questionType === 1 || row.questionType === 2) && row.options && row.options.length > 0" 
+            class="card-options"
+          >
+            <div v-for="(opt, idx) in row.options" :key="idx" class="option-item">
+              <span class="option-label">{{ opt.optionLabel }}.</span>
+              <span class="option-content" v-html="renderMath(opt.optionContent)"></span>
+              <el-tag v-if="opt.isCorrect === 1" type="success" size="small" style="margin-left: 10px;">正确答案</el-tag>
             </div>
           </div>
-        </div>
-        
-        <!-- 右列：5条之后 -->
-        <div class="col-item">
-          <div class="col-title">题目组二</div>
-          <div
-            v-for="(row,idx) in rightList"
-            :key="row.id"
-            class="question-card"
-            :class="{ 'card-active': selectedIds.includes(row.id) }"
-            @click="toggleSelect(row)"
-          >
-            <div class="card-head">
-              <el-tag size="small">{{ formatQuestionType(row.questionType) }}</el-tag>
-              <span class="card-grade">{{ row.grade || '-' }}</span>
-              <el-rate :model-value="row.difficulty || 0" disabled size="small" />
-            </div>
-            <div class="card-content" v-html="renderMath(row.content)"></div>
 
-            <!-- 图片展示 -->
-            <div v-if="row.hasImage === 1 && row.imagePath" style="margin-bottom: 8px;">
-              <el-image 
-                style="width: 100%; max-height: 150px; border-radius: 4px;" 
-                :src="row.imagePath" 
-                :preview-src-list="[row.imagePath]"
-                fit="contain"
-              />
-            </div>
-
-            <div class="card-foot">
+          <!-- 卡片底部：来源、发布状态、操作按钮 -->
+          <div class="card-foot">
+            <div>
               <span>来源：{{ row.source || '-' }}</span>
+            </div>
+            <div style="display: flex; align-items: center; gap: 20px;">
               <el-switch
                 :model-value="row.isPublished"
                 :active-value="1"
@@ -126,10 +94,10 @@
                 size="small"
                 @change.stop="(val) => handlePublishChange(row, val)"
               />
-            </div>
-            <div class="card-op">
-              <el-button size="small" type="primary" @click.stop="openEditDialog(row)">编辑</el-button>
-              <el-button size="small" type="danger" @click.stop="openSingleDeleteConfirm(row)">删除</el-button>
+              <div class="card-op">
+                <el-button size="small" type="primary" @click.stop="openEditDialog(row)">编辑</el-button>
+                <el-button size="small" type="danger" @click.stop="openSingleDeleteConfirm(row)">删除</el-button>
+              </div>
             </div>
           </div>
         </div>
@@ -294,10 +262,9 @@ import {
 } from '@/api/questions/question'
 import { getKnowledgePointTreeApi } from '@/api/questions/knowledgePoint'
 
-// ================= KaTeX 渲染核心 =================
+// 渲染 LaTeX 的辅助函数
 const renderMath = (text) => {
   if (!text) return ''
-  // 匹配 $...$ 或 $$...$$
   return text.replace(/(\$\$[\s\S]*?\$\$|\$[\s\S]*?\$)/g, (m) => {
     const tex = m.startsWith('$$') ? m.slice(2, -2) : m.slice(1, -1)
     try {
@@ -356,13 +323,12 @@ const formRules = reactive({
   answer: [{ required: true, message: '请输入标准答案', trigger: 'blur' }]
 })
 
+// 删除确认弹窗
 const delConfirmVisible = ref(false)
-let delType = ref('single')
+let delType = ref('single') 
 let currentDelRow = ref(null)
 const delConfirmText = ref('确定要删除该题目吗？删除后不可恢复！')
 
-const leftList = computed(() => tableData.value.slice(0, 5))
-const rightList = computed(() => tableData.value.slice(5, 10))
 const showOptions = computed(() => formData.questionType === 1 || formData.questionType === 2)
 const correctIndex = computed(() => formData.options.findIndex((o) => o.isCorrect === 1))
 
@@ -396,6 +362,7 @@ const resetQuery = () => {
   loadQuestionList()
 }
 
+// 卡片点击选中
 const toggleSelect = (row) => {
   const idx = selectedIds.value.indexOf(row.id)
   if (idx > -1) {
@@ -591,20 +558,106 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.question-container { padding: 20px; }
-.option-row { display: flex; align-items: center; margin-bottom: 8px; }
-.two-col-wrap { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
-.col-item { border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px; max-height: 600px; overflow-y: auto; }
-.col-title { font-weight: bold; font-size: 15px; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid #eee; }
-.question-card { border: 1px solid #dcdfe6; border-radius: 6px; padding: 10px; margin-bottom: 10px; cursor: pointer; transition: 0.2s; }
-.question-card:hover { border-color: #409eff; box-shadow: 0 2px 8px rgba(64, 158, 255, 0.1); }
-.card-active { background-color: #f0f7ff; border-color: #409eff; }
-.card-head { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
-.card-grade { font-size: 13px; color: #666; }
-.card-content { font-size: 14px; color: #333; line-height: 1.5; margin-bottom: 8px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-/* 针对 KaTeX 的样式修正 */
+.question-container {
+  padding: 20px;
+}
+.option-row {
+  display: flex;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+/* 单列布局 */
+.single-col-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+
+.question-card {
+  border: 1px solid #dcdfe6;
+  border-radius: 8px;
+  padding: 16px;
+  cursor: pointer;
+  transition: 0.2s;
+  background-color: #fff;
+}
+
+.question-card:hover {
+  border-color: #409eff;
+  box-shadow: 0 2px 12px rgba(64, 158, 255, 0.1);
+}
+
+.card-active {
+  background-color: #f0f7ff;
+  border-color: #409eff;
+}
+
+.card-head {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.card-grade {
+  font-size: 13px;
+  color: #666;
+}
+
+.card-content {
+  font-size: 15px;
+  color: #333;
+  line-height: 1.6;
+  margin-bottom: 12px;
+}
 .card-content :deep(.katex) { font-size: 1.1em; }
 .card-content :deep(.katex-display) { margin: 0; display: inline-block; }
-.card-foot { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #888; margin-bottom: 8px; }
-.card-op { display: flex; gap: 6px; }
+
+/* 选项样式 */
+.card-options {
+  background-color: #fafafa;
+  padding: 12px;
+  border-radius: 6px;
+  margin-bottom: 12px;
+  border: 1px solid #ebeef5;
+}
+
+.option-item {
+  display: flex;
+  align-items: center;
+  margin-bottom: 8px;
+  font-size: 14px;
+  color: #303133;
+}
+.option-item:last-child {
+  margin-bottom: 0;
+}
+
+.option-label {
+  font-weight: bold;
+  margin-right: 8px;
+  color: #409eff;
+}
+
+.option-content {
+  flex: 1;
+}
+.option-content :deep(.katex) { font-size: 1.05em; }
+
+.card-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  color: #888;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed #ebeef5;
+}
+
+.card-op {
+  display: flex;
+  gap: 8px;
+}
 </style>
