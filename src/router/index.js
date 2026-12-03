@@ -54,6 +54,11 @@ const routes = [
         name: 'Function',
         component: () => import('../views/graph/Function.vue')
       },
+      {
+        path: 'graph/solid',  // 子路由不要加开头的 /
+        name: 'Solid',
+        component: () => import('../views/graph/Solid.vue')
+      },
     ]
   },
   {
