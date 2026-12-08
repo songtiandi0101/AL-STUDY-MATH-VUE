@@ -33,7 +33,7 @@
               />
               <!-- 预览区 -->
               <div class="math-preview-box" v-if="formData.content">
-                <div class="preview-label">KaTeX 预览（含选项）：</div>
+                <div class="preview-label">KaTeX 预览（含选项及思路）：</div>
                 <div class="preview-content" ref="katexRef"></div>
               </div>
             </div>
@@ -73,6 +73,24 @@
                 <el-button type="danger" link @click="removeOption(idx)">删除</el-button>
               </div>
               <el-button type="primary" plain size="small" @click="addOption">添加选项</el-button>
+            </div>
+          </el-form-item>
+
+          <!-- 分步解题思路编辑 -->
+          <el-form-item label="解题思路">
+            <div style="width: 100%;">
+              <div v-for="(hint, idx) in formData.hints" :key="idx" class="hint-row">
+                <span class="hint-index">第 {{ idx + 1 }} 步：</span>
+                <el-input
+                  v-model="formData.hints[idx]"
+                  type="textarea"
+                  :autosize="{ minRows: 1, maxRows: 4 }"
+                  placeholder="输入分步提示（支持 LaTeX）"
+                  @input="renderKatex"
+                />
+                <el-button type="danger" link @click="removeHint(idx)">删除</el-button>
+              </div>
+              <el-button type="primary" plain size="small" @click="addHint">添加思路步骤</el-button>
             </div>
           </el-form-item>
 
@@ -150,20 +168,35 @@ const formData = reactive({
   analysis: '',
   isPublished: 0,
   options: [],
-  kpIds: []
+  kpIds: [],
+  hints: [] 
 })
 
 const showOptions = computed(() => formData.questionType === 1 || formData.questionType === 2)
 
-// 渲染函数：支持 $...$ 行内公式
+// 渲染函数：支持 $...$ 行内公式，且兼容 \(...\)
 const renderKatex = async () => {
   if (!katexRef.value) return
 
   let fullText = formData.content || ''
+  
+  // 【新增】在拼接前，强行清洗 \( \) 转换为 $ $
+  fullText = fullText.replace(/\\\((.*?)\\\)/g, '$$$1$$')
+  fullText = fullText.replace(/\\\[(.*?)\\\]/g, '$$$$$$1$$$$')
+
   if (showOptions.value && formData.options.length > 0) {
     fullText += '\n\n'
     formData.options.forEach(opt => {
-      fullText += `${opt.optionLabel}. ${opt.optionContent}    `
+      let optContent = (opt.optionContent || '').replace(/\\\((.*?)\\\)/g, '$$$1$$')
+      fullText += `${opt.optionLabel}. ${optContent}    `
+    })
+  }
+
+  if (formData.hints.length > 0) {
+    fullText += '\n\n【解题思路】\n'
+    formData.hints.forEach((hint, idx) => {
+      let hintText = (hint || '').replace(/\\\((.*?)\\\)/g, '$$$1$$')
+      fullText += `${idx + 1}. ${hintText}\n`
     })
   }
 
@@ -177,14 +210,16 @@ const renderKatex = async () => {
   renderMathInElement(katexRef.value, {
     delimiters: [
       { left: '$$', right: '$$', display: true },
-      { left: '$', right: '$', display: false }
+      { left: '$', right: '$', display: false },
+      { left: '\\(', right: '\\)', display: false }, // 增加兼容兜底
+      { left: '\\[', right: '\\]', display: true }   // 增加兼容兜底
     ],
     throwOnError: false
   })
 }
 
 watch(
-  () => [formData.content, formData.questionType, formData.options],
+  () => [formData.content, formData.questionType, formData.options, formData.hints],
   () => nextTick(renderKatex),
   { deep: true }
 )
@@ -198,7 +233,7 @@ const beforeUpload = (file) => {
   return true
 }
 
-// 上传识别（图片base64仅前端预览，不入库）
+// 上传识别
 const handleUpload = async ({ file }) => {
   const uploadData = new FormData()
   uploadData.append('file', file)
@@ -213,6 +248,14 @@ const handleUpload = async ({ file }) => {
       const data = res.data.data
       formData.content = data.question
       formData.questionType = data.question_type || 3
+      formData.answer = data.answer || ''
+      formData.analysis = data.analysis || ''
+      
+      if (data.hints && Array.isArray(data.hints)) {
+        formData.hints = data.hints
+      } else {
+        formData.hints = []
+      }
 
       if (data.options && data.options.length > 0) {
         formData.options = data.options.map((opt, i) => ({
@@ -225,7 +268,6 @@ const handleUpload = async ({ file }) => {
         formData.options = []
       }
 
-      // base64只留在前端预览，提交时清空
       if (data.has_image && data.image_base64) {
         formData.hasImage = 1
         formData.imageBase64 = data.image_base64
@@ -256,7 +298,17 @@ const removeOption = (idx) => {
   nextTick(renderKatex)
 }
 
-// 入库：imagePath置空、hasImage=0，图片不存入数据库
+// 解题思路逻辑
+const addHint = () => {
+  formData.hints.push('')
+  nextTick(renderKatex)
+}
+const removeHint = (idx) => {
+  formData.hints.splice(idx, 1)
+  nextTick(renderKatex)
+}
+
+// 入库
 const submitToDatabase = async () => {
   if (!formData.content) {
     ElMessage.warning('题干不能为空')
@@ -268,7 +320,8 @@ const submitToDatabase = async () => {
       ...formData,
       imagePath: '',
       hasImage: 0,
-      options: showOptions.value ? formData.options : []
+      options: showOptions.value ? formData.options : [],
+      hints: formData.hints.filter(h => h && h.trim() !== '') 
     }
     delete payload.imageBase64
 
@@ -292,6 +345,7 @@ const resetForm = () => {
   formData.hasImage = 0
   formData.options = []
   formData.questionType = 3
+  formData.hints = []
   if (katexRef.value) katexRef.value.innerHTML = ''
 }
 </script>
@@ -308,4 +362,6 @@ const resetForm = () => {
 .preview-label { font-size: 12px; color: #909399; margin-bottom: 5px; }
 .preview-content { font-size: 16px; color: #303133; line-height: 1.8; }
 .option-row { display: flex; align-items: center; margin-bottom: 8px; }
+.hint-row { display: flex; align-items: flex-start; margin-bottom: 10px; gap: 10px; }
+.hint-index { line-height: 32px; font-weight: bold; color: #606266; white-space: nowrap; }
 </style>
