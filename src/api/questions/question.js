@@ -39,3 +39,12 @@ export function updatePublishStatusApi(id, isPublished) {
     params: { isPublished }
   })
 }
+
+// 【新增】AI 导入专用接口
+export function aiImportQuestionApi(data) {
+  return request({
+    url: '/questions/question/ai-import', // 对应后端的 @PostMapping("/ai-import")
+    method: 'post',
+    data: data
+  })
+}

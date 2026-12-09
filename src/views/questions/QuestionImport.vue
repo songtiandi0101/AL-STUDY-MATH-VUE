@@ -138,7 +138,8 @@ import { ref, reactive, watch, computed, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Upload } from '@element-plus/icons-vue'
 import axios from 'axios'
-import { addQuestionApi } from '@/api/questions/question'
+// 引入新的 AI 导入 API (请确保你的 api 文件里有定义)
+import { aiImportQuestionApi } from '@/api/questions/question'
 
 // KaTeX 本地引入
 import 'katex/dist/katex.min.css'
@@ -158,7 +159,6 @@ const questionTypeOptions = [
 const formData = reactive({
   content: '',
   imageBase64: '',
-  imagePath: '',
   hasImage: 0,
   questionType: 3,
   difficulty: 3,
@@ -180,7 +180,7 @@ const renderKatex = async () => {
 
   let fullText = formData.content || ''
   
-  // 【新增】在拼接前，强行清洗 \( \) 转换为 $ $
+  // 在拼接前，强行清洗 \( \) 转换为 $ $
   fullText = fullText.replace(/\\\((.*?)\\\)/g, '$$$1$$')
   fullText = fullText.replace(/\\\[(.*?)\\\]/g, '$$$$$$1$$$$')
 
@@ -211,8 +211,8 @@ const renderKatex = async () => {
     delimiters: [
       { left: '$$', right: '$$', display: true },
       { left: '$', right: '$', display: false },
-      { left: '\\(', right: '\\)', display: false }, // 增加兼容兜底
-      { left: '\\[', right: '\\]', display: true }   // 增加兼容兜底
+      { left: '\\(', right: '\\)', display: false }, 
+      { left: '\\[', right: '\\]', display: true }   
     ],
     throwOnError: false
   })
@@ -316,16 +316,23 @@ const submitToDatabase = async () => {
   }
   isSubmitting.value = true
   try {
+    // 严格按照后端 QuestionImportDTO 的字段组装 payload
     const payload = {
-      ...formData,
-      imagePath: '',
-      hasImage: 0,
-      options: showOptions.value ? formData.options : [],
-      hints: formData.hints.filter(h => h && h.trim() !== '') 
+      questionType: formData.questionType,
+      grade: formData.grade,
+      difficulty: formData.difficulty,
+      content: formData.content,
+      source: formData.source,
+      isPublished: formData.isPublished,
+      options: showOptions.value ? formData.options : [], // 传数组，由后端反序列化并存入 JSON
+      answer: formData.answer || '',
+      analysis: formData.analysis || '',
+      hints: formData.hints.filter(h => h && h.trim() !== '') // 传数组，由后端反序列化并存入 JSON
     }
-    delete payload.imageBase64
 
-    const res = await addQuestionApi(payload)
+    // 调用专属的 ai-import 接口
+    const res = await aiImportQuestionApi(payload)
+    
     if (res === 'success') {
       ElMessage.success('试题入库成功！')
       resetForm()
@@ -346,6 +353,8 @@ const resetForm = () => {
   formData.options = []
   formData.questionType = 3
   formData.hints = []
+  formData.answer = ''
+  formData.analysis = ''
   if (katexRef.value) katexRef.value.innerHTML = ''
 }
 </script>

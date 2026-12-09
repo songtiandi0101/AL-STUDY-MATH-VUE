@@ -69,10 +69,11 @@
 
           <!-- 选项展示（单选/多选） -->
           <div 
-            v-if="(row.questionType === 1 || row.questionType === 2) && row.options && row.options.length > 0" 
+            v-if="(row.questionType === 1 || row.questionType === 2) && row.options" 
             class="card-options"
           >
-            <div v-for="(opt, idx) in row.options" :key="idx" class="option-item">
+            <!-- 使用新的字段名 optionLabel 和 optionContent -->
+            <div v-for="(opt, idx) in getOptionList(row.options)" :key="idx" class="option-item">
               <span class="option-label">{{ opt.optionLabel }}.</span>
               <span class="option-content" v-html="renderMath(opt.optionContent)"></span>
               <el-tag v-if="opt.isCorrect === 1" type="success" size="small" style="margin-left: 10px;">正确答案</el-tag>
@@ -164,6 +165,7 @@
         <!-- 选项编辑：单选、多选 -->
         <el-form-item v-if="showOptions" label="选项">
           <div style="width:100%">
+            <!-- 使用新的字段名 optionLabel 和 optionContent -->
             <div v-for="(opt, idx) in formData.options" :key="idx" class="option-row">
               <el-input v-model="opt.optionLabel" placeholder="标签" style="width:70px" />
               <el-input
@@ -273,6 +275,26 @@ const renderMath = (text) => {
       return m
     }
   })
+}
+
+/**
+ * 解析后端返回的options json字符串为数组，容错
+ */
+const getOptionList = (str) => {
+  if (!str) return []
+  try {
+    const parsed = JSON.parse(str)
+    // 兼容老数据
+    return parsed.map(opt => ({
+      optionLabel: opt.optionLabel || opt.label || '',
+      optionContent: opt.optionContent || opt.content || '',
+      isCorrect: opt.isCorrect || 0,
+      sortOrder: opt.sortOrder || 0
+    }))
+  } catch (e) {
+    console.warn('options json解析失败', str)
+    return []
+  }
 }
 
 const questionTypeOptions = [
@@ -393,9 +415,6 @@ const addOption = () => {
 
 const removeOption = (idx) => {
   formData.options.splice(idx, 1)
-  formData.options.forEach((o, i) => {
-    o.sortOrder = i + 1
-  })
 }
 
 const setSingleCorrect = (idx) => {
@@ -441,15 +460,15 @@ const openEditDialog = async (row) => {
   dialogVisible.value = true
   const res = await getQuestionByIdApi(row.id)
   Object.assign(formData, res)
-  if (!formData.options) formData.options = []
+
+  // 后端返回 options 是JSON字符串，解析成数组
+  formData.options = getOptionList(res.options)
+
   if (formData.knowledgePoints && Array.isArray(formData.knowledgePoints)) {
     formData.kpIds = formData.knowledgePoints.map(item => Number(item.id))
   } else if (!formData.kpIds) {
     formData.kpIds = []
   }
-  formData.options.forEach((o) => {
-    o.isCorrect = o.isCorrect ? 1 : 0
-  })
   formRef.value?.clearValidate()
 }
 
@@ -466,14 +485,10 @@ const doSubmit = async () => {
     payload.kpIds = formData.kpIds.map(Number)
 
     if (!showOptions.value) {
-      payload.options = []
+      payload.options = null
     } else {
-      payload.options = formData.options.map((o, i) => ({
-        optionLabel: o.optionLabel,
-        optionContent: o.optionContent,
-        isCorrect: o.isCorrect,
-        sortOrder: i + 1
-      }))
+      // 数组序列化为JSON字符串传给后端，和实体String options匹配
+      payload.options = JSON.stringify(formData.options)
     }
 
     let res
@@ -547,7 +562,6 @@ const handlePublishChange = async (row, val) => {
     }
   } catch (err) {
     ElMessage.error({ message: '状态修改失败', offset: 20 })
-    loadQuestionList()
   }
 }
 
@@ -558,106 +572,24 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.question-container {
-  padding: 20px;
-}
-.option-row {
-  display: flex;
-  align-items: center;
-  margin-bottom: 8px;
-}
-
-/* 单列布局 */
-.single-col-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 15px;
-}
-
-.question-card {
-  border: 1px solid #dcdfe6;
-  border-radius: 8px;
-  padding: 16px;
-  cursor: pointer;
-  transition: 0.2s;
-  background-color: #fff;
-}
-
-.question-card:hover {
-  border-color: #409eff;
-  box-shadow: 0 2px 12px rgba(64, 158, 255, 0.1);
-}
-
-.card-active {
-  background-color: #f0f7ff;
-  border-color: #409eff;
-}
-
-.card-head {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  margin-bottom: 10px;
-}
-
-.card-grade {
-  font-size: 13px;
-  color: #666;
-}
-
-.card-content {
-  font-size: 15px;
-  color: #333;
-  line-height: 1.6;
-  margin-bottom: 12px;
-}
+/* 原有的样式保持不变 */
+.question-container { padding: 20px; }
+.option-row { display: flex; align-items: center; margin-bottom: 8px; }
+.single-col-wrap { display: flex; flex-direction: column; gap: 15px; }
+.question-card { border: 1px solid #dcdfe6; border-radius: 8px; padding: 16px; cursor: pointer; transition: 0.2s; background-color: #fff; }
+.question-card:hover { border-color: #409eff; box-shadow: 0 2px 12px rgba(64, 158, 255, 0.1); }
+.card-active { background-color: #f0f7ff; border-color: #409eff; }
+.card-head { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
+.card-grade { font-size: 13px; color: #666; }
+.card-content { font-size: 15px; color: #333; line-height: 1.6; margin-bottom: 12px; }
 .card-content :deep(.katex) { font-size: 1.1em; }
 .card-content :deep(.katex-display) { margin: 0; display: inline-block; }
-
-/* 选项样式 */
-.card-options {
-  background-color: #fafafa;
-  padding: 12px;
-  border-radius: 6px;
-  margin-bottom: 12px;
-  border: 1px solid #ebeef5;
-}
-
-.option-item {
-  display: flex;
-  align-items: center;
-  margin-bottom: 8px;
-  font-size: 14px;
-  color: #303133;
-}
-.option-item:last-child {
-  margin-bottom: 0;
-}
-
-.option-label {
-  font-weight: bold;
-  margin-right: 8px;
-  color: #409eff;
-}
-
-.option-content {
-  flex: 1;
-}
+.card-options { background-color: #fafafa; padding: 12px; border-radius: 6px; margin-bottom: 12px; border: 1px solid #ebeef5; }
+.option-item { display: flex; align-items: center; margin-bottom: 8px; font-size: 14px; color: #303133; }
+.option-item:last-child { margin-bottom: 0; }
+.option-label { font-weight: bold; margin-right: 8px; color: #409eff; }
+.option-content { flex: 1; }
 .option-content :deep(.katex) { font-size: 1.05em; }
-
-.card-foot {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 12px;
-  color: #888;
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px dashed #ebeef5;
-}
-
-.card-op {
-  display: flex;
-  gap: 8px;
-}
+.card-foot { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #888; margin-top: 10px; padding-top: 10px; border-top: 1px dashed #ebeef5; }
+.card-op { display: flex; gap: 8px; }
 </style>
