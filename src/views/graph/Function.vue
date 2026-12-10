@@ -1,76 +1,214 @@
 <template>
-  <el-card class="chart-card">
-    <div class="form-row">
-      <div v-for="(item, index) in functionsList" :key="item.id" class="function-item">
-        <div class="color-dot" :style="{ backgroundColor: item.color }"></div>
-        
-        <el-input 
-          v-model="item.expr" 
-          placeholder="如 x^2, x^(1/2)" 
-          style="width: 160px;" 
-          @keyup.enter="draw"
-        />
+  <div class="graph-page">
+    <el-card class="chart-card" :body-style="{ padding: '0' }">
+      <!-- 顶部轻量工具条 -->
+      <div class="toolbar">
+        <div class="function-list">
+          <!-- 1. 函数列表 -->
+          <div v-for="(item, index) in functionsList" :key="item.id" class="function-item">
+            <div class="color-dot" :style="{ backgroundColor: item.color }"></div>
 
-        <div class="domain-inputs">
-          <span class="domain-bracket" @click="toggleBracket(item, 'left')">
-            {{ item.leftOpen ? '(' : '[' }}
-          </span>
-          <el-input-number v-model="item.xMin" :controls="false" style="width: 50px" size="small" />
-          <span class="domain-label">,</span>
-          <el-input-number v-model="item.xMax" :controls="false" style="width: 50px" size="small" />
-          <span class="domain-bracket" @click="toggleBracket(item, 'right')">
-            {{ item.rightOpen ? ')' : ']' }}
-          </span>
+            <!-- 前缀选择 -->
+            <div class="prefix-selector">
+              <el-select v-model="item.format" size="small" style="width: 75px" @change="draw">
+                <el-option label="y =" value="y" />
+                <el-option label="f(...) =" value="fx" />
+              </el-select>
+            </div>
+
+            <!-- 如果是 f(...) 模式，显示括号内的自变量编辑框 -->
+            <div v-if="item.format === 'fx'" class="fx-arg-wrapper">
+              <span class="bracket-text">f(</span>
+              <el-input
+                v-model="item.innerX"
+                size="small"
+                placeholder="x+1"
+                style="width: 55px"
+                @keyup.enter="draw"
+              />
+              <span class="bracket-text">) =</span>
+            </div>
+
+            <!-- 函数主体表达式 -->
+            <el-input
+              v-model="item.expr"
+              placeholder="如 x^2, sin(x)"
+              style="width: 130px"
+              size="small"
+              @keyup.enter="draw"
+            />
+
+            <div class="domain-inputs">
+              <span class="domain-bracket" @click="toggleBracket(item, 'left')">
+                {{ item.leftOpen ? '(' : '[' }}
+              </span>
+              <el-input-number v-model="item.xMin" :controls="false" style="width: 42px" size="small" />
+              <span class="domain-label">,</span>
+              <el-input-number v-model="item.xMax" :controls="false" style="width: 42px" size="small" />
+              <span class="domain-bracket" @click="toggleBracket(item, 'right')">
+                {{ item.rightOpen ? ')' : ']' }}
+              </span>
+            </div>
+
+            <!-- 点/线切换 -->
+            <el-switch
+              v-model="item.isIntegerOnly"
+              size="small"
+              inline-prompt
+              active-text="点"
+              inactive-text="线"
+              style="--el-switch-on-color: #409eff; --el-switch-off-color: #c0c4cc;"
+              @change="draw"
+            />
+
+            <el-icon class="delete-icon" @click="removeFunction(index)">
+              <Close />
+            </el-icon>
+          </div>
+
+          <!-- 2. 自定义点列表 -->
+          <div v-for="(pt, index) in customPoints" :key="pt.id" class="function-item point-item">
+            <div class="color-dot" style="background-color: #ff9800;"></div>
+            <el-input v-model="pt.name" placeholder="名称" style="width: 60px" size="small" @input="draw" />
+            <span style="color: #909399; font-size: 12px; margin: 0 2px;">(</span>
+            <el-input-number v-model="pt.x" :controls="false" style="width: 46px" size="small" @change="draw" />
+            <span style="color: #909399; font-size: 12px; margin: 0 2px;">,</span>
+            <el-input-number v-model="pt.y" :controls="false" style="width: 46px" size="small" @change="draw" />
+            <span style="color: #909399; font-size: 12px; margin: 0 2px;">)</span>
+            
+            <el-switch
+              v-model="pt.isConnected"
+              size="small"
+              inline-prompt
+              active-text="连"
+              inactive-text="单"
+              style="--el-switch-on-color: #409eff; --el-switch-off-color: #c0c4cc;"
+              @change="draw"
+            />
+
+            <el-icon class="delete-icon" @click="removeCustomPoint(index)">
+              <Close />
+            </el-icon>
+          </div>
         </div>
 
-        <el-icon v-if="functionsList.length > 1" class="delete-icon" @click="removeFunction(index)">
-          <Close />
-        </el-icon>
+        <div class="toolbar-actions">
+          <el-button type="primary" size="small" plain @click="openPointDialog">添加自定义点</el-button>
+          <el-button type="success" size="small" plain @click="addFunction" :icon="Plus">添加函数</el-button>
+          <el-button 
+            :type="showAllLabels ? 'warning' : 'default'" 
+            size="small" 
+            plain 
+            @click="toggleAllLabels"
+          >
+            {{ showAllLabels ? '隐藏点坐标' : '显示所有点坐标' }}
+          </el-button>
+          <el-button type="primary" size="small" @click="draw">绘制</el-button>
+          <el-button size="small" plain @click="resetZoom">重置</el-button>
+        </div>
       </div>
 
-      <div style="margin-left: 10px; display: flex; gap: 10px;">
-        <el-button type="success" @click="addFunction" :icon="Plus">添加函数</el-button>
-        <el-button type="primary" @click="draw">绘制图像</el-button>
-        <el-button type="warning" @click="resetZoom">重置视图</el-button>
+      <!-- 画布区域 -->
+      <div ref="wrapRef" class="canvas-wrap">
+        <canvas ref="chartRef"></canvas>
+        <div class="floating-tools">
+          <button class="tool-btn" @click="zoomIn" title="放大">＋</button>
+          <button class="tool-btn" @click="zoomOut" title="缩小">－</button>
+          <button class="tool-btn" @click="resetZoom" title="重置">⌂</button>
+        </div>
       </div>
-    </div>
+    </el-card>
 
-    <div ref="wrapRef" class="canvas-wrap">
-      <canvas ref="chartRef"></canvas>
-    </div>
-    
-    <el-alert 
-      v-if="clickPoint" 
-      style="margin-top:12px" 
-      :title="`选中坐标：x = ${clickPoint.x.toFixed(2)}，y = ${clickPoint.y.toFixed(2)}`" 
-      type="info" 
-    />
-  </el-card>
+    <!-- 弹窗：添加自定义点 -->
+    <el-dialog v-model="pointDialogVisible" title="添加自定义点" width="400px">
+      <el-form label-width="80px">
+        <el-form-item label="点名称">
+          <el-input v-model="newPoint.name" placeholder="如 A, B, 点1" />
+        </el-form-item>
+        <el-form-item label="X 坐标">
+          <el-input-number v-model="newPoint.x" :controls="false" style="width: 100%" />
+        </el-form-item>
+        <el-form-item label="Y 坐标">
+          <el-input-number v-model="newPoint.y" :controls="false" style="width: 100%" />
+        </el-form-item>
+        <el-form-item label="连线">
+          <el-switch v-model="newPoint.isConnected" active-text="与下一点连线" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <span class="dialog-footer">
+          <el-button @click="pointDialogVisible = false">取消</el-button>
+          <el-button type="primary" @click="confirmAddPoint">确定添加</el-button>
+        </span>
+      </template>
+    </el-dialog>
+  </div>
 </template>
 
 <script setup>
 import { ref, onMounted, onUnmounted } from 'vue'
-import { compile } from 'mathjs'
+import { compile, parse } from 'mathjs'
 import { Chart, registerables } from 'chart.js'
 import zoomPlugin from 'chartjs-plugin-zoom'
+import ChartDataLabels from 'chartjs-plugin-datalabels'
 import { ElMessage } from 'element-plus'
-import { Plus, Close } from '@element-plus/icons-vue' 
+import { Plus, Close } from '@element-plus/icons-vue'
 import katex from 'katex'
 import 'katex/dist/katex.min.css'
 
-Chart.register(...registerables, zoomPlugin)
+Chart.register(...registerables, zoomPlugin, ChartDataLabels)
 
 const chartRef = ref(null)
 const wrapRef = ref(null)
 let chartInstance = null
-const clickPoint = ref(null)
+const showAllLabels = ref(true)
 
 const colorPool = ['#409eff', '#f56c6c', '#67c23a', '#e6a23c', '#9c27b0', '#ff9800', '#00bcd4']
 let colorIndex = 1
 
 const functionsList = ref([
-  { id: Date.now(), expr: 'x^(1/2)', color: colorPool[0], xMin: -12, xMax: 12, leftOpen: false, rightOpen: false }
+  { 
+    id: Date.now(), 
+    format: 'y',        // 'y' 或 'fx'
+    innerX: 'x',        // 仅在 format==='fx' 时生效，记录 f() 里的内容
+    expr: 'x^(1/2)',    // 函数主体部分
+    color: colorPool[0], 
+    xMin: -12, xMax: 12, 
+    leftOpen: false, rightOpen: false, 
+    isIntegerOnly: false 
+  }
 ])
+
+const customPoints = ref([])
+const pointDialogVisible = ref(false)
+const newPoint = ref({ name: '', x: 0, y: 0, isConnected: false })
+
+const openPointDialog = () => {
+  newPoint.value = { name: '', x: 0, y: 0, isConnected: customPoints.value.length > 0 }
+  pointDialogVisible.value = true
+}
+
+const confirmAddPoint = () => {
+  customPoints.value.push({
+    id: Date.now(),
+    name: newPoint.value.name || `点${customPoints.value.length + 1}`,
+    x: newPoint.value.x,
+    y: newPoint.value.y,
+    isConnected: newPoint.value.isConnected
+  })
+  pointDialogVisible.value = false
+  draw()
+}
+
+const removeCustomPoint = (index) => {
+  customPoints.value.splice(index, 1)
+  draw()
+}
+
+const toggleAllLabels = () => {
+  showAllLabels.value = !showAllLabels.value
+  draw()
+}
 
 const toggleBracket = (item, side) => {
   if (side === 'left') item.leftOpen = !item.leftOpen
@@ -79,15 +217,18 @@ const toggleBracket = (item, side) => {
 }
 
 const addFunction = () => {
-  if (functionsList.value.length >= 5) {
-    ElMessage.warning('最多同时绘制 5 个函数')
+  if (functionsList.value.length + customPoints.value.length >= 8) {
+    ElMessage.warning('最多同时绘制 8 个图形/点')
     return
   }
   functionsList.value.push({
     id: Date.now(),
+    format: 'y',
+    innerX: 'x',
     expr: 'x^2', 
     color: colorPool[colorIndex % colorPool.length],
-    xMin: -12, xMax: 12, leftOpen: false, rightOpen: false
+    xMin: -12, xMax: 12, leftOpen: false, rightOpen: false,
+    isIntegerOnly: false
   })
   colorIndex++
 }
@@ -101,27 +242,47 @@ const resetZoom = () => {
   if (chartInstance) chartInstance.resetZoom()
 }
 
+const zoomIn = () => {
+  if (!chartInstance) return
+  chartInstance.zoom(1.2)
+}
+
+const zoomOut = () => {
+  if (!chartInstance) return
+  chartInstance.zoom(0.8)
+}
+
 const getIntegerTicks = () => {
   const arr = []
   for (let i = -12; i <= 12; i++) arr.push(i)
   return arr
 }
 
-// 将数学表达式转化为 LaTeX 格式
-const toLatex = (expr) => {
-  let latex = expr
+// 辅助：将自变量替换为具体值（用于计算），例如把 sin(x) 中的 x 替换为 (x+3)
+const substituteVariable = (exprStr, varName, replacement) => {
+  // 使用正则做简单的全局替换，并在替换的值外加括号防止优先级问题
+  const regex = new RegExp(`\\b${varName}\\b`, 'g')
+  return exprStr.replace(regex, `(${replacement})`)
+}
+
+// 将用户配置转为 LaTeX 显示串
+const toLatex = (item) => {
+  let latexExpr = item.expr
     .replace(/\*/g, ' \\cdot ')
     .replace(/\^\(?1\s*\/\s*2\)?/g, '^{\\frac{1}{2}}')
     .replace(/\^\(?0\.5\)?/g, '^{\\frac{1}{2}}')
     .replace(/\^\(?(\d+)\s*\/\s*(\d+)\)?/g, '^{\\frac{$1}{$2}}')
     .replace(/\^([0-9a-zA-Z.]+)/g, '^{$1}')
-  return latex
+
+  if (item.format === 'fx') {
+    return `f(${item.innerX || 'x'}) = ${latexExpr}`
+  }
+  return `y = ${latexExpr}`
 }
 
-// 生成图例用的 SVG 图片
-const getLegendImage = (expr) => {
+const getLegendImage = (item) => {
   try {
-    const latexStr = `y = ${toLatex(expr)}`
+    const latexStr = toLatex(item)
     const svgStr = katex.renderToString(latexStr, { throwOnError: false, output: 'svg' })
     const base64 = btoa(unescape(encodeURIComponent(svgStr)))
     return `data:image/svg+xml;base64,${base64}`
@@ -130,41 +291,67 @@ const getLegendImage = (expr) => {
   }
 }
 
-// 用于 Tooltip 的纯文本回退显示
-const formatTextExpr = (expr) => {
-  return expr
+const formatTextExpr = (item) => {
+  const cleanExpr = item.expr
     .replace(/\^\(?1\s*\/\s*2\)?/g, '¹ᐟ²')
     .replace(/\^\(?0\.5\)?/g, '⁰·⁵')
     .replace(/\^2/g, '²')
     .replace(/\^3/g, '³')
+  
+  if (item.format === 'fx') {
+    return `f(${item.innerX || 'x'}) = ${cleanExpr}`
+  }
+  return `y = ${cleanExpr}`
 }
 
 function draw() {
   const chartXMin = -12, chartXMax = 12, chartYMin = -12, chartYMax = 12
   const datasets = []
 
+  // 1. 处理函数
   functionsList.value.forEach((item) => {
     if (!item.expr.trim()) return 
     
     try {
-      const fn = compile(item.expr)
-      const legendImg = getLegendImage(item.expr) 
-      const displayLabel = `y = ${formatTextExpr(item.expr)}`
+      const legendImg = getLegendImage(item) 
+      const displayLabel = formatTextExpr(item)
       
       const points = []
-      let startX = item.xMin
-      let endX = item.xMax
-      if (startX >= endX) return 
+      let startX = Math.ceil(item.xMin)
+      let endX = Math.floor(item.xMax)
+      if (startX > endX) return 
 
-      const step = (endX - startX) / 500 
+      let step
+      if (item.isIntegerOnly) {
+        step = 1
+      } else {
+        step = (item.xMax - item.xMin) / 500
+        startX = item.xMin
+        endX = item.xMax
+      }
+
+      // 如果有复合表达式，替换变量
+      let evalExpr = item.expr
+      if (item.format === 'fx' && item.innerX && item.innerX !== 'x') {
+        // 把函数主体中的 x 替换为 (innerX)
+        evalExpr = substituteVariable(item.expr, 'x', item.innerX)
+      }
+
+      const fn = compile(evalExpr)
       const openPoints = []   
       const closedPoints = [] 
       
-      for (let x = startX; x <= endX + step / 2; x += step) {
+      for (let x = startX; x <= endX + (step / 2); x += step) {
         if (item.leftOpen && x === startX) continue
         if (item.rightOpen && x >= endX) continue
 
-        const y = fn.evaluate({ x })
+        let y;
+        try {
+          y = fn.evaluate({ x }); 
+        } catch (e) {
+          y = NaN;
+        }
+
         let cleanY = Math.abs(y) < 1e-8 ? 0 : y
         
         if (isFinite(cleanY) && !isNaN(cleanY)) {
@@ -189,21 +376,20 @@ function draw() {
         }
       } catch (e) {}
 
-      // 1. 主线条
       datasets.push({
         label: displayLabel,
         data: points,
         borderColor: item.color,
+        backgroundColor: item.color,
         borderWidth: 2,
-        pointRadius: 0,
-        pointHoverRadius: 4,
+        pointRadius: item.isIntegerOnly ? 4 : 0,
+        pointHoverRadius: 6,
+        showLine: !item.isIntegerOnly,
         fill: false,
-        showLine: true,
         legendImage: legendImg 
       })
 
-      // 2. 实心端点
-      if (closedPoints.length > 0) {
+      if (closedPoints.length > 0 && !item.isIntegerOnly) {
         datasets.push({
           label: `${displayLabel} 端点`,
           data: closedPoints,
@@ -217,8 +403,7 @@ function draw() {
         })
       }
 
-      // 3. 空心端点
-      if (openPoints.length > 0) {
+      if (openPoints.length > 0 && !item.isIntegerOnly) {
         datasets.push({
           label: `${displayLabel} 端点`,
           data: openPoints,
@@ -232,13 +417,72 @@ function draw() {
         })
       }
     } catch (err) {
-      ElMessage.error(`函数 [${item.expr}] 表达式错误：${err.message}`)
+      console.error(err)
     }
   })
 
+  // 2. 处理自定义点
+  if (customPoints.value.length > 0) {
+    const standalonePoints = customPoints.value
+      .filter(p => !p.isConnected)
+      .map(p => ({ x: p.x, y: p.y, name: p.name }))
+      
+    if (standalonePoints.length > 0) {
+      datasets.push({
+        label: '独立点',
+        data: standalonePoints,
+        backgroundColor: '#ff9800',
+        borderColor: '#fff',
+        borderWidth: 1.5,
+        pointRadius: 5,
+        pointHoverRadius: 7,
+        showLine: false,
+        datalabels: {
+          display: showAllLabels.value,
+          align: 'top',
+          offset: 6,
+          color: '#ff9800',
+          font: { weight: 'bold', size: 12 },
+          formatter: (val, ctx) => {
+            const item = ctx.dataset.data[ctx.dataIndex]
+            return item.name ? `${item.name}(${item.x},${item.y})` : `(${item.x},${item.y})`
+          }
+        }
+      })
+    }
+
+    const connectedPoints = customPoints.value
+      .filter(p => p.isConnected)
+      .map(p => ({ x: p.x, y: p.y, name: p.name }))
+
+    if (connectedPoints.length > 0) {
+      datasets.push({
+        label: '自定义连线',
+        data: connectedPoints,
+        backgroundColor: '#ff9800',
+        borderColor: '#ff9800',
+        borderWidth: 2,
+        pointRadius: 5,
+        pointHoverRadius: 7,
+        showLine: true,
+        tension: 0,
+        datalabels: {
+          display: showAllLabels.value,
+          align: 'top',
+          offset: 6,
+          color: '#e67c00',
+          font: { weight: 'bold', size: 12 },
+          formatter: (val, ctx) => {
+            const item = ctx.dataset.data[ctx.dataIndex]
+            return item.name ? `${item.name}(${item.x},${item.y})` : `(${item.x},${item.y})`
+          }
+        }
+      })
+    }
+  }
+
   const ctx = chartRef.value.getContext('2d')
   if (chartInstance) chartInstance.destroy()
-  clickPoint.value = null
 
   const size = Math.min(wrapRef.value.clientWidth, wrapRef.value.clientHeight) - 20 
   chartRef.value.width = size
@@ -252,32 +496,46 @@ function draw() {
     options: {
       responsive: false,
       maintainAspectRatio: false,
-      layout: { padding: 10 },
+      layout: { padding: { top: 40, right: 40, bottom: 20, left: 20 } }, 
+      interaction: {
+        mode: 'nearest',
+        axis: 'xy',
+        intersect: true
+      },
       scales: {
         x: {
           type: 'linear', min: chartXMin, max: chartXMax,
-          title: { display: true, text: 'x', font: { size: 16 } },
-          ticks: { values: getIntegerTicks(), stepSize: 1 },
+          title: { display: true, text: 'x', font: { size: 14 }, color: '#666' },
+          ticks: { values: getIntegerTicks(), stepSize: 1, color: '#666', font: { size: 11 }, padding: 4 },
           grid: {
-            color: (context) => context.tick.value === 0 ? '#333' : '#e5e7eb',
-            lineWidth: (context) => context.tick.value === 0 ? 2 : 1
-          }
+            color: (context) => context.tick.value === 0 ? '#333333' : '#e5e7eb',
+            lineWidth: (context) => context.tick.value === 0 ? 1.8 : 0.8,
+            drawTicks: false
+          },
+          border: { display: false }
         },
         y: {
           type: 'linear', min: chartYMin, max: chartYMax,
-          title: { display: true, text: 'y', font: { size: 16 } },
-          ticks: { values: getIntegerTicks(), stepSize: 1 },
+          title: { display: true, text: 'y', font: { size: 14 }, color: '#666' },
+          ticks: { values: getIntegerTicks(), stepSize: 1, color: '#666', font: { size: 11 }, padding: 4 },
           grid: {
-            color: (context) => context.tick.value === 0 ? '#333' : '#e5e7eb',
-            lineWidth: (context) => context.tick.value === 0 ? 2 : 1
-          }
+            color: (context) => context.tick.value === 0 ? '#333333' : '#e5e7eb',
+            lineWidth: (context) => context.tick.value === 0 ? 1.8 : 0.8,
+            drawTicks: false
+          },
+          border: { display: false }
         }
       },
       plugins: {
+        datalabels: { display: false },
         legend: { 
           display: true, 
           position: 'top',
+          align: 'end',
           labels: {
+            boxWidth: 0,
+            boxHeight: 0,
+            padding: 12,
             filter: (item) => !item.text.includes('端点'),
             generateLabels: (chart) => {
               const original = Chart.defaults.plugins.legend.labels.generateLabels(chart);
@@ -291,40 +549,34 @@ function draw() {
             }
           }
         },
-        // 【修改处】：放大 Tooltip 的字体并去掉颜色方块
         tooltip: { 
           enabled: true, 
-          mode: 'index', 
-          intersect: false,
-          backgroundColor: 'rgba(0, 0, 0, 0.75)', // 加深背景色
-          titleFont: {
-            size: 16, // 标题文字放大
-            weight: 'bold'
-          },
-          bodyFont: {
-            size: 16  // 内容文字放大
-          },
-          padding: 12, // 增加内边距
-          caretSize: 8, // 指针变大
-          displayColors: false, // 隐藏前面的小方块
+          mode: 'nearest', 
+          intersect: true,
+          backgroundColor: 'rgba(0, 0, 0, 0.78)',
+          titleFont: { size: 16, weight: 'bold' },
+          bodyFont: { size: 15 },
+          padding: 12,
+          caretSize: 8,
+          displayColors: false,
           filter: (item) => !item.dataset.label.includes('端点'),
           callbacks: {
-            title: (context) => `x = ${context[0].parsed.x.toFixed(2)}`,
-            label: (context) => `${context.dataset.label}: ${context.parsed.y.toFixed(2)}`
+            title: (context) => {
+              return `x = ${context[0].parsed.x.toFixed(2)}`;
+            },
+            label: (context) => {
+              const item = context.raw;
+              if (item.name !== undefined) {
+                return `${item.name}: (${item.x}, ${item.y})`
+              }
+              return `${context.dataset.label}: ${context.parsed.y.toFixed(2)}`
+            }
           }
         },
         zoom: {
           pan: { enabled: true, mode: 'xy' },
           zoom: { wheel: { enabled: true, speed: 0.1 }, pinch: { enabled: true }, mode: 'xy' }
         }
-      },
-      onClick: (e, elements) => {
-        if (!elements.length) { clickPoint.value = null; return }
-        const idx = elements[0].index
-        const datasetIndex = elements[0].datasetIndex
-        if (datasets[datasetIndex].label.includes('端点')) return;
-        const point = datasets[datasetIndex].data[idx]
-        clickPoint.value = { x: point.x, y: point.y }
       }
     }
   })
@@ -342,43 +594,101 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.chart-card {
-  height: calc(100vh - 120px); 
-  display: flex;
-  flex-direction: column;
+.graph-page {
+  height: calc(100vh - 120px);
+  background: #f5f7fa;
+  padding: 12px;
+  box-sizing: border-box;
 }
 
-:deep(.el-card__body) {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
+.chart-card {
+  height: 100%;
+  border: 1px solid #e4e7ed;
+  border-radius: 8px;
+  box-shadow: none;
+  background: #fff;
   overflow: hidden;
 }
 
-.form-row {
+:deep(.el-card__body) {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 0 !important;
+}
+
+.toolbar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid #edf0f5;
+  background: #fff;
+  flex-wrap: wrap;
+}
+
+.function-list {
   display: flex;
   align-items: center;
-  flex-wrap: wrap; 
-  gap: 10px;
-  flex-shrink: 0;
-  padding-bottom: 10px;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: 1;
+}
+
+.toolbar-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
 .function-item {
   display: flex;
   align-items: center;
-  gap: 8px;
-  background: #f5f7fa;
-  padding: 4px 8px 4px 10px;
+  gap: 6px;
+  background: #f7f9fc;
+  padding: 3px 8px;
   border-radius: 6px;
-  border: 1px solid #e4e7ed;
+  border: 1px solid #e6eaf0;
+  height: 34px;
+}
+
+.point-item {
+  background: #fffaf0;
+  border-color: #fce3c0;
 }
 
 .color-dot {
-  width: 12px;
-  height: 12px;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
   flex-shrink: 0;
+}
+
+/* 复合函数拼接块 */
+.fx-arg-wrapper {
+  display: flex;
+  align-items: center;
+  font-size: 14px;
+  color: #303133;
+  background: #fff;
+  border: 1px solid #dcdfe6;
+  border-radius: 4px;
+  height: 28px;
+  padding: 0 4px;
+}
+.bracket-text {
+  margin: 0 2px;
+  font-family: monospace;
+}
+:deep(.fx-arg-wrapper .el-input__wrapper) {
+  box-shadow: none !important;
+  padding: 0;
+  background: transparent;
+}
+:deep(.fx-arg-wrapper .el-input__inner) {
+  text-align: center;
+  padding: 0;
 }
 
 .domain-inputs {
@@ -387,27 +697,27 @@ onUnmounted(() => {
   background: #fff;
   border-radius: 4px;
   border: 1px solid #dcdfe6;
-  padding: 0 8px;
-  height: 32px;
+  padding: 0 6px;
+  height: 28px;
 }
 
 .domain-bracket {
-  font-size: 16px;
+  font-size: 14px;
   font-weight: bold;
   color: #409eff;
   cursor: pointer;
-  margin: 0 4px;
+  margin: 0 3px;
   user-select: none;
-  transition: color 0.2s;
 }
+
 .domain-bracket:hover {
   color: #66b1ff;
 }
 
 .domain-label {
-  font-size: 14px;
+  font-size: 13px;
   color: #606266;
-  margin: 0 2px;
+  margin: 0 1px;
 }
 
 :deep(.domain-inputs .el-input__wrapper) {
@@ -419,13 +729,16 @@ onUnmounted(() => {
   text-align: center;
 }
 
+:deep(.el-switch__core) {
+  min-width: 38px;
+}
+
 .delete-icon {
   cursor: pointer;
-  font-size: 16px;
+  font-size: 14px;
   color: #a8abb2;
   transition: color 0.2s;
   margin-left: 4px;
-  margin-right: 4px;
 }
 .delete-icon:hover {
   color: #f56c6c;
@@ -434,10 +747,50 @@ onUnmounted(() => {
 .canvas-wrap {
   flex: 1;
   width: 100%;
-  margin-top: 10px;
+  position: relative;
   display: flex;
   justify-content: center;
   align-items: center;
-  min-height: 400px; 
+  background: #ffffff;
+  min-height: 0;
+  overflow: hidden;
+}
+
+canvas {
+  display: block;
+  background: #ffffff;
+}
+
+.floating-tools {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: transparent;
+  z-index: 10;
+}
+
+.tool-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  border: 1px solid #e0e4ea;
+  background: #fff;
+  color: #333;
+  font-size: 16px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.tool-btn:hover {
+  background: #f3f6fb;
+  border-color: #c8d0dc;
 }
 </style>
