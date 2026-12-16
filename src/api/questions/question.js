@@ -40,6 +40,28 @@ export function updatePublishStatusApi(id, isPublished) {
   })
 }
 
+// ==================== 解题思路（每题多条完整解析） ====================
+
+// 查询某道题的全部解题思路（每条包含 answer、analysis、hints）
+export function getQuestionAnalysisListApi(questionId) {
+  return request.get(`/questions/analysis/list/${questionId}`)
+}
+
+// 新增一条解题思路（同一 questionId 可有多条）
+export function addQuestionAnalysisApi(data) {
+  return request.post('/questions/analysis/add', data)
+}
+
+// 根据解析记录 id 更新单条解题思路
+export function updateQuestionAnalysisApi(data) {
+  return request.put('/questions/analysis/update', data)
+}
+
+// 根据解析记录 id 删除单条解题思路
+export function deleteQuestionAnalysisApi(id) {
+  return request.delete(`/questions/analysis/deleteRecord/${id}`)
+}
+
 // 【新增】AI 导入专用接口
 export function aiImportQuestionApi(data) {
   return request({

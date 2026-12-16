@@ -33,7 +33,7 @@
               />
               <!-- 预览区 -->
               <div class="math-preview-box" v-if="formData.content">
-                <div class="preview-label">KaTeX 预览（含选项及思路）：</div>
+                <div class="preview-label">KaTeX 预览（含选项、思路、答案及解析）：</div>
                 <div class="preview-content" ref="katexRef"></div>
               </div>
             </div>
@@ -92,6 +92,28 @@
               </div>
               <el-button type="primary" plain size="small" @click="addHint">添加思路步骤</el-button>
             </div>
+          </el-form-item>
+
+          <!-- 【新增】答案编辑 -->
+          <el-form-item label="答案" required>
+            <el-input
+              v-model="formData.answer"
+              type="textarea"
+              :autosize="{ minRows: 2, maxRows: 5 }"
+              placeholder="请输入答案（支持 LaTeX，如 $x=1$）"
+              @input="renderKatex"
+            />
+          </el-form-item>
+
+          <!-- 【新增】解析编辑 -->
+          <el-form-item label="解析">
+            <el-input
+              v-model="formData.analysis"
+              type="textarea"
+              :autosize="{ minRows: 3, maxRows: 8 }"
+              placeholder="请输入详细解析（支持 LaTeX）"
+              @input="renderKatex"
+            />
           </el-form-item>
 
           <!-- 题目信息 -->
@@ -169,25 +191,29 @@ const formData = reactive({
   isPublished: 0,
   options: [],
   kpIds: [],
-  hints: [] 
+  hints: []
 })
 
 const showOptions = computed(() => formData.questionType === 1 || formData.questionType === 2)
+
+// 清洗 \( \) 和 \[ \]
+const cleanDelimiters = (text) => {
+  if (!text) return ''
+  return text
+    .replace(/\\\((.*?)\\\)/g, '$$$1$$')
+    .replace(/\\\[(.*?)\\\]/g, '$$$$$$1$$$$')
+}
 
 // 渲染函数：支持 $...$ 行内公式，且兼容 \(...\)
 const renderKatex = async () => {
   if (!katexRef.value) return
 
-  let fullText = formData.content || ''
-  
-  // 在拼接前，强行清洗 \( \) 转换为 $ $
-  fullText = fullText.replace(/\\\((.*?)\\\)/g, '$$$1$$')
-  fullText = fullText.replace(/\\\[(.*?)\\\]/g, '$$$$$$1$$$$')
+  let fullText = cleanDelimiters(formData.content || '')
 
   if (showOptions.value && formData.options.length > 0) {
     fullText += '\n\n'
     formData.options.forEach(opt => {
-      let optContent = (opt.optionContent || '').replace(/\\\((.*?)\\\)/g, '$$$1$$')
+      let optContent = cleanDelimiters(opt.optionContent || '')
       fullText += `${opt.optionLabel}. ${optContent}    `
     })
   }
@@ -195,9 +221,19 @@ const renderKatex = async () => {
   if (formData.hints.length > 0) {
     fullText += '\n\n【解题思路】\n'
     formData.hints.forEach((hint, idx) => {
-      let hintText = (hint || '').replace(/\\\((.*?)\\\)/g, '$$$1$$')
+      let hintText = cleanDelimiters(hint || '')
       fullText += `${idx + 1}. ${hintText}\n`
     })
+  }
+
+  // 【新增】拼接答案
+  if (formData.answer) {
+    fullText += `\n\n【答案】\n${cleanDelimiters(formData.answer)}\n`
+  }
+
+  // 【新增】拼接解析
+  if (formData.analysis) {
+    fullText += `\n\n【解析】\n${cleanDelimiters(formData.analysis)}\n`
   }
 
   if (!fullText.trim()) {
@@ -211,15 +247,23 @@ const renderKatex = async () => {
     delimiters: [
       { left: '$$', right: '$$', display: true },
       { left: '$', right: '$', display: false },
-      { left: '\\(', right: '\\)', display: false }, 
-      { left: '\\[', right: '\\]', display: true }   
+      { left: '\\(', right: '\\)', display: false },
+      { left: '\\[', right: '\\]', display: true }
     ],
     throwOnError: false
   })
 }
 
+// 【修改】监听答案与解析
 watch(
-  () => [formData.content, formData.questionType, formData.options, formData.hints],
+  () => [
+    formData.content,
+    formData.questionType,
+    formData.options,
+    formData.hints,
+    formData.answer,
+    formData.analysis
+  ],
   () => nextTick(renderKatex),
   { deep: true }
 )
@@ -250,7 +294,7 @@ const handleUpload = async ({ file }) => {
       formData.questionType = data.question_type || 3
       formData.answer = data.answer || ''
       formData.analysis = data.analysis || ''
-      
+
       if (data.hints && Array.isArray(data.hints)) {
         formData.hints = data.hints
       } else {
@@ -324,15 +368,14 @@ const submitToDatabase = async () => {
       content: formData.content,
       source: formData.source,
       isPublished: formData.isPublished,
-      options: showOptions.value ? formData.options : [], // 传数组，由后端反序列化并存入 JSON
+      options: showOptions.value ? formData.options : [],
       answer: formData.answer || '',
       analysis: formData.analysis || '',
-      hints: formData.hints.filter(h => h && h.trim() !== '') // 传数组，由后端反序列化并存入 JSON
+      hints: formData.hints.filter(h => h && h.trim() !== '')
     }
 
-    // 调用专属的 ai-import 接口
     const res = await aiImportQuestionApi(payload)
-    
+
     if (res === 'success') {
       ElMessage.success('试题入库成功！')
       resetForm()

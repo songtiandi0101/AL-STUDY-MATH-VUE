@@ -72,7 +72,6 @@
             v-if="(row.questionType === 1 || row.questionType === 2) && row.options" 
             class="card-options"
           >
-            <!-- 使用新的字段名 optionLabel 和 optionContent -->
             <div v-for="(opt, idx) in getOptionList(row.options)" :key="idx" class="option-item">
               <span class="option-label">{{ opt.optionLabel }}.</span>
               <span class="option-content" v-html="renderMath(opt.optionContent)"></span>
@@ -84,6 +83,9 @@
           <div class="card-foot">
             <div>
               <span>来源：{{ row.source || '-' }}</span>
+              <span v-if="row.knowledgePoints" style="margin-left: 12px;">
+                | 知识点：{{ row.knowledgePoints }}
+              </span>
             </div>
             <div style="display: flex; align-items: center; gap: 20px;">
               <el-switch
@@ -96,6 +98,7 @@
                 @change.stop="(val) => handlePublishChange(row, val)"
               />
               <div class="card-op">
+                <el-button size="small" type="success" plain @click.stop="openAnalysisDialog(row)">新建解题</el-button>
                 <el-button size="small" type="primary" @click.stop="openEditDialog(row)">编辑</el-button>
                 <el-button size="small" type="danger" @click.stop="openSingleDeleteConfirm(row)">删除</el-button>
               </div>
@@ -165,7 +168,6 @@
         <!-- 选项编辑：单选、多选 -->
         <el-form-item v-if="showOptions" label="选项">
           <div style="width:100%">
-            <!-- 使用新的字段名 optionLabel 和 optionContent -->
             <div v-for="(opt, idx) in formData.options" :key="idx" class="option-row">
               <el-input v-model="opt.optionLabel" placeholder="标签" style="width:70px" />
               <el-input
@@ -173,7 +175,6 @@
                 placeholder="选项内容（支持 LaTeX）"
                 style="flex:1;margin:0 8px"
               />
-              <!-- 多选：勾选正确 -->
               <el-checkbox
                 v-if="formData.questionType === 2"
                 :model-value="opt.isCorrect === 1"
@@ -181,7 +182,6 @@
               >
                 正确
               </el-checkbox>
-              <!-- 单选：只能选一个正确 -->
               <el-radio
                 v-else
                 :model-value="correctIndex"
@@ -208,6 +208,7 @@
           <el-input v-model="formData.source" placeholder="题目来源" />
         </el-form-item>
 
+        <!-- 【知识点】保持原有树选择，绑定 kpIds -->
         <el-form-item label="知识点">
           <el-tree-select
             v-model="formData.kpIds"
@@ -245,12 +246,110 @@
         <el-button type="danger" @click="doDelAction">删除</el-button>
       </template>
     </el-dialog>
+
+    <!-- 解题管理弹窗：同一道题可有多条完整解析记录（答案 + 解析 + 思路），每条独立编辑保存 -->
+    <el-dialog
+      v-model="analysisDialogVisible"
+      :title="analysisQuestionId ? `解题思路 - 题目 #${analysisQuestionId}` : '解题思路'"
+      width="860px"
+      top="5vh"
+      destroy-on-close
+    >
+      <div v-loading="analysisLoading" class="analysis-dialog-body">
+        <div ref="analysisFormRef" class="analysis-form-box">
+          <div class="analysis-form-title">{{ editingAnalysisId ? '编辑解题思路' : '新建解题' }}</div>
+          <el-form label-width="90px" label-position="left">
+            <el-form-item label="答案" required>
+              <el-input
+                v-model="analysisForm.answer"
+                type="textarea"
+                :autosize="{ minRows: 2, maxRows: 8 }"
+                placeholder="请输入完整答案（支持 LaTeX）"
+              />
+            </el-form-item>
+            <el-form-item label="解析">
+              <el-input
+                v-model="analysisForm.analysis"
+                type="textarea"
+                :autosize="{ minRows: 3, maxRows: 12 }"
+                placeholder="请输入完整解析步骤（支持 LaTeX）"
+              />
+            </el-form-item>
+            <el-form-item label="解题思路">
+              <div style="width: 100%;">
+                <div v-for="(hint, hintIdx) in analysisForm.hints" :key="hintIdx" class="analysis-hint-row">
+                  <span class="analysis-hint-index">思路 {{ hintIdx + 1 }}：</span>
+                  <el-input
+                    v-model="analysisForm.hints[hintIdx]"
+                    type="textarea"
+                    :autosize="{ minRows: 1, maxRows: 4 }"
+                    placeholder="输入分步提示（支持 LaTeX）"
+                  />
+                  <el-button type="danger" link size="small" @click="removeAnalysisHint(hintIdx)">删除</el-button>
+                </div>
+                <el-button type="primary" plain size="small" @click="addAnalysisHint">添加思路步骤</el-button>
+              </div>
+            </el-form-item>
+          </el-form>
+          <div class="analysis-form-actions">
+            <el-button type="primary" :loading="analysisSaving" @click="saveAnalysis">
+              {{ editingAnalysisId ? '保存修改' : '新建解题' }}
+            </el-button>
+            <el-button v-if="editingAnalysisId" :disabled="analysisSaving" @click="cancelEditAnalysis">取消编辑</el-button>
+          </div>
+        </div>
+
+        <div class="analysis-list-title">已有解题思路（{{ analysisList.length }}）</div>
+        <div v-if="analysisList.length === 0" class="analysis-empty">该题目暂无解题思路。</div>
+        <div v-else class="analysis-list">
+          <div
+            v-for="(item, idx) in analysisList"
+            :key="item.id"
+            class="analysis-item"
+            :class="{ 'analysis-item-editing': editingAnalysisId === item.id }"
+          >
+            <div class="analysis-item-head">
+              <span class="analysis-item-title">解题思路 {{ idx + 1 }}</span>
+              <div class="analysis-item-actions">
+                <el-button
+                  type="primary"
+                  link
+                  size="small"
+                  :disabled="analysisSaving"
+                  @click="startEditAnalysis(item)"
+                >编辑</el-button>
+                <el-button
+                  type="danger"
+                  link
+                  size="small"
+                  :disabled="analysisSaving"
+                  @click="deleteAnalysisItem(item)"
+                >删除</el-button>
+              </div>
+            </div>
+
+            <div class="analysis-preview-row">
+              <span class="analysis-preview-label">答案：</span>
+              <div class="analysis-preview-content" v-html="renderMath(item.answer || '（未填写）')"></div>
+            </div>
+            <div class="analysis-preview-row">
+              <span class="analysis-preview-label">解析：</span>
+              <div class="analysis-preview-content" v-html="renderMath(item.analysis || '（未填写）')"></div>
+            </div>
+            <div class="analysis-preview-row" v-if="item.hintList.length">
+              <span class="analysis-preview-label">思路步骤：</span>
+              <div class="analysis-preview-content">{{ item.hintList.length }} 条</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </el-dialog>
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ref, reactive, computed, onMounted, nextTick } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import katex from 'katex'
 import 'katex/dist/katex.min.css'
 import {
@@ -260,7 +359,11 @@ import {
   updateQuestionApi,
   deleteQuestionApi,
   deleteBatchQuestionsApi,
-  updatePublishStatusApi
+  updatePublishStatusApi,
+  getQuestionAnalysisListApi,
+  addQuestionAnalysisApi,
+  updateQuestionAnalysisApi,
+  deleteQuestionAnalysisApi
 } from '@/api/questions/question'
 import { getKnowledgePointTreeApi } from '@/api/questions/knowledgePoint'
 
@@ -284,7 +387,6 @@ const getOptionList = (str) => {
   if (!str) return []
   try {
     const parsed = JSON.parse(str)
-    // 兼容老数据
     return parsed.map(opt => ({
       optionLabel: opt.optionLabel || opt.label || '',
       optionContent: opt.optionContent || opt.content || '',
@@ -335,7 +437,8 @@ const formData = reactive({
   source: '',
   isPublished: 0,
   options: [],
-  kpIds: []
+  kpIds: [],
+  knowledgePoints: '' // 【新增】逗号分隔的知识点名称
 })
 
 const formRules = reactive({
@@ -345,11 +448,158 @@ const formRules = reactive({
   answer: [{ required: true, message: '请输入标准答案', trigger: 'blur' }]
 })
 
-// 删除确认弹窗
 const delConfirmVisible = ref(false)
 let delType = ref('single') 
 let currentDelRow = ref(null)
 const delConfirmText = ref('确定要删除该题目吗？删除后不可恢复！')
+
+// ==================== 解题思路管理（同一题多条完整解析记录） ====================
+const analysisDialogVisible = ref(false)
+const analysisLoading = ref(false)
+const analysisSaving = ref(false)
+const analysisQuestionId = ref(null)
+const analysisList = ref([])
+const editingAnalysisId = ref(null)
+const analysisFormRef = ref(null)
+const analysisForm = reactive({
+  answer: '',
+  analysis: '',
+  hints: ['']
+})
+
+// 后端 hints 是 JSON 字符串数组，这里做容错解析
+const parseHints = (hints) => {
+  let list = hints
+  if (typeof hints === 'string') {
+    if (!hints.trim()) return []
+    try {
+      list = JSON.parse(hints)
+    } catch (e) {
+      console.warn('hints json解析失败', hints)
+      return []
+    }
+  }
+  if (!Array.isArray(list)) return []
+  return list
+    .map(item => (typeof item === 'string' ? item : ''))
+    .filter(item => item.trim() !== '')
+}
+
+const resetAnalysisForm = () => {
+  editingAnalysisId.value = null
+  analysisForm.answer = ''
+  analysisForm.analysis = ''
+  analysisForm.hints = ['']
+}
+
+const loadAnalysisList = async () => {
+  if (!analysisQuestionId.value) return
+  analysisLoading.value = true
+  try {
+    const res = await getQuestionAnalysisListApi(analysisQuestionId.value)
+    analysisList.value = (Array.isArray(res) ? res : []).map(item => ({
+      ...item,
+      hintList: parseHints(item.hints)
+    }))
+  } catch (err) {
+    ElMessage.error({ message: '获取解题思路失败，请重试', offset: 20 })
+    console.error('获取解题思路失败', err)
+  } finally {
+    analysisLoading.value = false
+  }
+}
+
+const openAnalysisDialog = async (row) => {
+  analysisQuestionId.value = row.id
+  analysisList.value = []
+  resetAnalysisForm()
+  analysisDialogVisible.value = true
+  await loadAnalysisList()
+}
+
+const startEditAnalysis = (item) => {
+  editingAnalysisId.value = item.id
+  analysisForm.answer = item.answer || ''
+  analysisForm.analysis = item.analysis || ''
+  analysisForm.hints = item.hintList.length ? [...item.hintList] : ['']
+  nextTick(() => analysisFormRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+}
+
+const cancelEditAnalysis = () => {
+  resetAnalysisForm()
+}
+
+const addAnalysisHint = () => {
+  analysisForm.hints.push('')
+}
+
+const removeAnalysisHint = (idx) => {
+  analysisForm.hints.splice(idx, 1)
+  if (analysisForm.hints.length === 0) {
+    analysisForm.hints.push('')
+  }
+}
+
+const saveAnalysis = async () => {
+  const answer = (analysisForm.answer || '').trim()
+  if (!answer) {
+    ElMessage.warning({ message: '请输入答案', offset: 20 })
+    return
+  }
+  const hints = analysisForm.hints.map(h => (h || '').trim()).filter(Boolean)
+  const payload = {
+    questionId: analysisQuestionId.value,
+    answer,
+    analysis: (analysisForm.analysis || '').trim(),
+    hints: JSON.stringify(hints)
+  }
+  if (editingAnalysisId.value) payload.id = editingAnalysisId.value
+
+  analysisSaving.value = true
+  try {
+    const res = editingAnalysisId.value
+      ? await updateQuestionAnalysisApi(payload)
+      : await addQuestionAnalysisApi(payload)
+    if (res === 'success') {
+      ElMessage.success({ message: editingAnalysisId.value ? '解题思路已保存' : '新建解题成功', offset: 20 })
+      resetAnalysisForm()
+      await loadAnalysisList()
+    } else {
+      ElMessage.error({ message: res || '保存解题思路失败', offset: 20 })
+    }
+  } catch (err) {
+    ElMessage.error({ message: '保存解题思路失败，请重试', offset: 20 })
+  } finally {
+    analysisSaving.value = false
+  }
+}
+
+const deleteAnalysisItem = async (item) => {
+  try {
+    await ElMessageBox.confirm('确定删除这条解题思路吗？删除后不可恢复。', '删除确认', {
+      type: 'warning',
+      confirmButtonText: '删除',
+      cancelButtonText: '取消'
+    })
+  } catch (e) {
+    return
+  }
+  analysisSaving.value = true
+  try {
+    const res = await deleteQuestionAnalysisApi(item.id)
+    if (res === 'success') {
+      ElMessage.success({ message: '解题思路已删除', offset: 20 })
+      if (editingAnalysisId.value === item.id) resetAnalysisForm()
+      await loadAnalysisList()
+    } else {
+      ElMessage.error({ message: res || '删除解题思路失败', offset: 20 })
+    }
+  } catch (err) {
+    ElMessage.error({ message: '删除解题思路失败，请重试', offset: 20 })
+  } finally {
+    analysisSaving.value = false
+  }
+}
 
 const showOptions = computed(() => formData.questionType === 1 || formData.questionType === 2)
 const correctIndex = computed(() => formData.options.findIndex((o) => o.isCorrect === 1))
@@ -374,6 +624,40 @@ const loadKpTree = async () => {
   }
 }
 
+// 【新增】递归把树拍平，方便 id ↔ name 映射
+const flattenKpTree = (nodes, map = {}) => {
+  if (!Array.isArray(nodes)) return map
+  nodes.forEach(n => {
+    map[n.id] = n.name
+    if (n.children && n.children.length) flattenKpTree(n.children, map)
+  })
+  return map
+}
+
+// 【新增】根据选中的 kpIds 获取对应知识点名称并用逗号拼接
+const getSelectedKpNames = () => {
+  const idNameMap = flattenKpTree(kpTree.value)
+  return (formData.kpIds || [])
+    .map(id => idNameMap[id])
+    .filter(Boolean)
+    .join(',')
+}
+
+// 【新增】根据逗号分隔的知识点名称回填 kpIds
+const fillKpIdsByNameStr = (nameStr) => {
+  if (!nameStr) return []
+  const names = nameStr.split(',').map(s => s.trim()).filter(Boolean)
+  const nameIdMap = {}
+  const walk = (nodes) => {
+    (nodes || []).forEach(n => {
+      if (n.name) nameIdMap[n.name] = n.id
+      if (n.children) walk(n.children)
+    })
+  }
+  walk(kpTree.value)
+  return names.map(n => nameIdMap[n]).filter(v => v !== undefined)
+}
+
 const resetQuery = () => {
   queryForm.content = ''
   queryForm.questionType = null
@@ -384,7 +668,6 @@ const resetQuery = () => {
   loadQuestionList()
 }
 
-// 卡片点击选中
 const toggleSelect = (row) => {
   const idx = selectedIds.value.indexOf(row.id)
   if (idx > -1) {
@@ -446,6 +729,7 @@ const resetForm = () => {
   formData.isPublished = 0
   formData.options = []
   formData.kpIds = []
+  formData.knowledgePoints = ''
 }
 
 const openAddDialog = () => {
@@ -461,10 +745,30 @@ const openEditDialog = async (row) => {
   const res = await getQuestionByIdApi(row.id)
   Object.assign(formData, res)
 
-  // 后端返回 options 是JSON字符串，解析成数组
+  // 详情接口把答案、解析放在 questionAnalysis 里，需要回填到表单字段
+  const questionAnalysis = res?.questionAnalysis && typeof res.questionAnalysis === 'object'
+    ? res.questionAnalysis
+    : {}
+  formData.answer = questionAnalysis.answer ?? res?.answer ?? ''
+  formData.analysis = questionAnalysis.analysis ?? res?.analysis ?? ''
+
+  // 去掉详情接口附带的关联对象、分页和时间字段，避免提交时带回旧数据
+  delete formData.questionAnalysis
+  delete formData.questionAnalysisList
+  delete formData.createTime
+  delete formData.updateTime
+  delete formData.pageNum
+  delete formData.pageSize
+  delete formData.start
+
   formData.options = getOptionList(res.options)
 
-  if (formData.knowledgePoints && Array.isArray(formData.knowledgePoints)) {
+  // 【修改】知识点回显：优先按后端返回的 knowledgePoints 字符串反查 kpIds；
+  // 如果后端没有返回字符串，再看原有数组字段
+  if (res.knowledgePoints && typeof res.knowledgePoints === 'string') {
+    formData.knowledgePoints = res.knowledgePoints
+    formData.kpIds = fillKpIdsByNameStr(res.knowledgePoints)
+  } else if (formData.knowledgePoints && Array.isArray(formData.knowledgePoints)) {
     formData.kpIds = formData.knowledgePoints.map(item => Number(item.id))
   } else if (!formData.kpIds) {
     formData.kpIds = []
@@ -483,11 +787,12 @@ const doSubmit = async () => {
   try {
     const payload = { ...formData }
     payload.kpIds = formData.kpIds.map(Number)
+    // 【新增】提交时把选中的知识点名称拼成逗号字符串传给后端
+    payload.knowledgePoints = getSelectedKpNames()
 
     if (!showOptions.value) {
       payload.options = null
     } else {
-      // 数组序列化为JSON字符串传给后端，和实体String options匹配
       payload.options = JSON.stringify(formData.options)
     }
 
@@ -572,7 +877,7 @@ onMounted(() => {
 </script>
 
 <style scoped>
-/* 原有的样式保持不变 */
+/* 原有样式保持不变 */
 .question-container { padding: 20px; }
 .option-row { display: flex; align-items: center; margin-bottom: 8px; }
 .single-col-wrap { display: flex; flex-direction: column; gap: 15px; }
@@ -591,5 +896,23 @@ onMounted(() => {
 .option-content { flex: 1; }
 .option-content :deep(.katex) { font-size: 1.05em; }
 .card-foot { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #888; margin-top: 10px; padding-top: 10px; border-top: 1px dashed #ebeef5; }
-.card-op { display: flex; gap: 8px; }
+.card-op { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.analysis-dialog-body { max-height: 72vh; overflow-y: auto; padding-right: 4px; }
+.analysis-form-box { border: 1px solid #ebeef5; border-radius: 8px; padding: 14px 16px 4px; background-color: #fafcff; }
+.analysis-form-title { font-size: 15px; font-weight: 600; color: #303133; margin-bottom: 12px; }
+.analysis-form-actions { display: flex; justify-content: flex-end; gap: 8px; padding-bottom: 10px; }
+.analysis-list-title { font-size: 14px; font-weight: 600; color: #303133; margin: 18px 0 10px; }
+.analysis-list { display: flex; flex-direction: column; gap: 12px; }
+.analysis-item { border: 1px solid #ebeef5; border-radius: 8px; padding: 12px 14px; background-color: #fafafa; }
+.analysis-item-editing { border-color: #409eff; background-color: #f0f7ff; }
+.analysis-item-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.analysis-item-title { font-weight: 600; font-size: 14px; color: #303133; }
+.analysis-item-actions { display: flex; align-items: center; gap: 4px; }
+.analysis-preview-row { display: flex; gap: 4px; font-size: 14px; line-height: 1.8; color: #303133; }
+.analysis-preview-label { flex: none; color: #606266; font-weight: 600; white-space: nowrap; }
+.analysis-preview-content { flex: 1; min-width: 0; white-space: pre-wrap; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.analysis-preview-content :deep(.katex) { font-size: 1.05em; }
+.analysis-empty { color: #909399; font-size: 14px; text-align: center; padding: 18px 0 6px; }
+.analysis-hint-row { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
+.analysis-hint-index { line-height: 32px; color: #606266; white-space: nowrap; font-size: 13px; }
 </style>
