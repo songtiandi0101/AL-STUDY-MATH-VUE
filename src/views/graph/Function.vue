@@ -12,7 +12,7 @@
             <div class="prefix-selector">
               <el-select v-model="item.format" size="small" style="width: 75px" @change="draw">
                 <el-option label="y =" value="y" />
-                <el-option label="f(...) =" value="fx" />
+                <el-option label="f(... ) =" value="fx" />
               </el-select>
             </div>
 
@@ -26,7 +26,7 @@
                 style="width: 55px"
                 @keyup.enter="draw"
               />
-              <span class="bracket-text">) =</span>
+              <span class="bracket-text">)</span>
             </div>
 
             <!-- 函数主体表达式 -->
@@ -75,7 +75,6 @@
             <span style="color: #909399; font-size: 12px; margin: 0 2px;">,</span>
             <el-input-number v-model="pt.y" :controls="false" style="width: 46px" size="small" @change="draw" />
             <span style="color: #909399; font-size: 12px; margin: 0 2px;">)</span>
-            
             <el-switch
               v-model="pt.isConnected"
               size="small"
@@ -93,12 +92,21 @@
         </div>
 
         <div class="toolbar-actions">
+          <!-- 新增：画布宽高输入 -->
+          <div class="canvas-size-set">
+            <span>画布宽度</span>
+            <el-input-number v-model="canvasWidth" :min="200" :max="2000" size="small" style="width:80px" @change="draw"/>
+            <span style="margin-left:8px">画布高度</span>
+            <el-input-number v-model="canvasHeight" :min="200" :max="2000" size="small" style="width:80px" @change="draw"/>
+          </div>
+          <!-- ========== 新增：显示网格复选框 ========== -->
+          <el-checkbox v-model="showGrid" size="small" @change="draw">显示网格</el-checkbox>
           <el-button type="primary" size="small" plain @click="openPointDialog">添加自定义点</el-button>
           <el-button type="success" size="small" plain @click="addFunction" :icon="Plus">添加函数</el-button>
-          <el-button 
-            :type="showAllLabels ? 'warning' : 'default'" 
-            size="small" 
-            plain 
+          <el-button
+            :type="showAllLabels ? 'warning' : 'default'"
+            size="small"
+            plain
             @click="toggleAllLabels"
           >
             {{ showAllLabels ? '隐藏点坐标' : '显示所有点坐标' }}
@@ -162,26 +170,32 @@ const chartRef = ref(null)
 const wrapRef = ref(null)
 let chartInstance = null
 const showAllLabels = ref(true)
+// ========== 新增网格开关，默认勾选（和截图一致） ==========
+const showGrid = ref(true)
+
+// 新增画布宽高，默认 690，和你截图一致
+const canvasWidth = ref(690)
+const canvasHeight = ref(690)
 
 const colorPool = ['#409eff', '#f56c6c', '#67c23a', '#e6a23c', '#9c27b0', '#ff9800', '#00bcd4']
 let colorIndex = 1
 
 const functionsList = ref([
-  { 
-    id: Date.now(), 
+  {
+    id: Date.now(),
     format: 'y',        // 'y' 或 'fx'
     innerX: 'x',        // 仅在 format==='fx' 时生效，记录 f() 里的内容
     expr: 'x^(1/2)',    // 函数主体部分
-    color: colorPool[0], 
-    xMin: -12, xMax: 12, 
-    leftOpen: false, rightOpen: false, 
-    isIntegerOnly: false 
+    color: colorPool[0],
+    xMin: -12, xMax: 12,
+    leftOpen: false, rightOpen: false,
+    isIntegerOnly: false
   }
 ])
 
 const customPoints = ref([])
 const pointDialogVisible = ref(false)
-const newPoint = ref({ name: '', x: 0, y: 0, isConnected: false })
+const newPoint = ref({ name: '', x: 0, y: 0, isConnected: false });
 
 const openPointDialog = () => {
   newPoint.value = { name: '', x: 0, y: 0, isConnected: customPoints.value.length > 0 }
@@ -225,7 +239,7 @@ const addFunction = () => {
     id: Date.now(),
     format: 'y',
     innerX: 'x',
-    expr: 'x^2', 
+    expr: 'x^2',
     color: colorPool[colorIndex % colorPool.length],
     xMin: -12, xMax: 12, leftOpen: false, rightOpen: false,
     isIntegerOnly: false
@@ -235,7 +249,7 @@ const addFunction = () => {
 
 const removeFunction = (index) => {
   functionsList.value.splice(index, 1)
-  draw() 
+  draw()
 }
 
 const resetZoom = () => {
@@ -268,11 +282,10 @@ const substituteVariable = (exprStr, varName, replacement) => {
 // 将用户配置转为 LaTeX 显示串
 const toLatex = (item) => {
   let latexExpr = item.expr
-    .replace(/\*/g, ' \\cdot ')
-    .replace(/\^\(?1\s*\/\s*2\)?/g, '^{\\frac{1}{2}}')
-    .replace(/\^\(?0\.5\)?/g, '^{\\frac{1}{2}}')
-    .replace(/\^\(?(\d+)\s*\/\s*(\d+)\)?/g, '^{\\frac{$1}{$2}}')
-    .replace(/\^([0-9a-zA-Z.]+)/g, '^{$1}')
+    .replace(/\*\*/g, ' \\cdot ')
+    .replace(/^\((.+?)\/(.+?)\)/g, '^{\\frac{$1}{$2}}')
+    .replace(/^(\d+)\/(\d+)/g, '^{\\frac{$1}{$2}}')
+    .replace(/^([0-9a-zA-Z.]+)/g, '^{$1}')
 
   if (item.format === 'fx') {
     return `f(${item.innerX || 'x'}) = ${latexExpr}`
@@ -293,11 +306,11 @@ const getLegendImage = (item) => {
 
 const formatTextExpr = (item) => {
   const cleanExpr = item.expr
-    .replace(/\^\(?1\s*\/\s*2\)?/g, '¹ᐟ²')
-    .replace(/\^\(?0\.5\)?/g, '⁰·⁵')
-    .replace(/\^2/g, '²')
-    .replace(/\^3/g, '³')
-  
+    .replace(/^\((.+?)\/(.+?)\)/g, '¹ᐟ²')
+    .replace(/^.5/g, '⁰·⁵')
+    .replace(/^2/g, '²')
+    .replace(/^3/g, '³')
+
   if (item.format === 'fx') {
     return `f(${item.innerX || 'x'}) = ${cleanExpr}`
   }
@@ -310,16 +323,16 @@ function draw() {
 
   // 1. 处理函数
   functionsList.value.forEach((item) => {
-    if (!item.expr.trim()) return 
-    
+    if (!item.expr.trim()) return
+
     try {
-      const legendImg = getLegendImage(item) 
+      const legendImg = getLegendImage(item)
       const displayLabel = formatTextExpr(item)
-      
+
       const points = []
-      let startX = Math.ceil(item.xMin)
-      let endX = Math.floor(item.xMax)
-      if (startX > endX) return 
+      let startX = Math.ceil(item.xMin);
+      let endX = Math.floor(item.xMax);
+      if (startX > endX) return
 
       let step
       if (item.isIntegerOnly) {
@@ -338,22 +351,22 @@ function draw() {
       }
 
       const fn = compile(evalExpr)
-      const openPoints = []   
-      const closedPoints = [] 
-      
+      const openPoints = []
+      const closedPoints = []
+
       for (let x = startX; x <= endX + (step / 2); x += step) {
         if (item.leftOpen && x === startX) continue
         if (item.rightOpen && x >= endX) continue
 
         let y;
         try {
-          y = fn.evaluate({ x }); 
+          y = fn.evaluate({ x });
         } catch (e) {
           y = NaN;
         }
 
         let cleanY = Math.abs(y) < 1e-8 ? 0 : y
-        
+
         if (isFinite(cleanY) && !isNaN(cleanY)) {
           points.push({ x: x, y: cleanY })
         }
@@ -386,7 +399,7 @@ function draw() {
         pointHoverRadius: 6,
         showLine: !item.isIntegerOnly,
         fill: false,
-        legendImage: legendImg 
+        legendImage: legendImg
       })
 
       if (closedPoints.length > 0 && !item.isIntegerOnly) {
@@ -426,7 +439,7 @@ function draw() {
     const standalonePoints = customPoints.value
       .filter(p => !p.isConnected)
       .map(p => ({ x: p.x, y: p.y, name: p.name }))
-      
+
     if (standalonePoints.length > 0) {
       datasets.push({
         label: '独立点',
@@ -444,7 +457,7 @@ function draw() {
           color: '#ff9800',
           font: { weight: 'bold', size: 12 },
           formatter: (val, ctx) => {
-            const item = ctx.dataset.data[ctx.dataIndex]
+            const item = ctx.dataset.data[ctx.dataIndex];
             return item.name ? `${item.name}(${item.x},${item.y})` : `(${item.x},${item.y})`
           }
         }
@@ -473,7 +486,7 @@ function draw() {
           color: '#e67c00',
           font: { weight: 'bold', size: 12 },
           formatter: (val, ctx) => {
-            const item = ctx.dataset.data[ctx.dataIndex]
+            const item = ctx.dataset.data[ctx.dataIndex];
             return item.name ? `${item.name}(${item.x},${item.y})` : `(${item.x},${item.y})`
           }
         }
@@ -481,22 +494,22 @@ function draw() {
     }
   }
 
-  const ctx = chartRef.value.getContext('2d')
+  const ctx = chartRef.value.getContext('2d');
   if (chartInstance) chartInstance.destroy()
 
-  const size = Math.min(wrapRef.value.clientWidth, wrapRef.value.clientHeight) - 20 
-  chartRef.value.width = size
-  chartRef.value.height = size
-  chartRef.value.style.width = size + 'px'
-  chartRef.value.style.height = size + 'px'
+  // ========= 这里改成直接使用输入的宽高 =========
+  chartRef.value.width = canvasWidth.value
+  chartRef.value.height = canvasHeight.value
+  chartRef.value.style.width = canvasWidth.value + 'px'
+  chartRef.value.style.height = canvasHeight.value + 'px'
 
   chartInstance = new Chart(ctx, {
-    type: 'scatter', 
+    type: 'scatter',
     data: { datasets: datasets },
     options: {
       responsive: false,
       maintainAspectRatio: false,
-      layout: { padding: { top: 40, right: 40, bottom: 20, left: 20 } }, 
+      layout: { padding: { top: 40, right: 40, bottom: 20, left: 20 } },
       interaction: {
         mode: 'nearest',
         axis: 'xy',
@@ -508,7 +521,12 @@ function draw() {
           title: { display: true, text: 'x', font: { size: 14 }, color: '#666' },
           ticks: { values: getIntegerTicks(), stepSize: 1, color: '#666', font: { size: 11 }, padding: 4 },
           grid: {
-            color: (context) => context.tick.value === 0 ? '#333333' : '#e5e7eb',
+            // ========= 网格开关逻辑：十字坐标轴永久显示，其余网格由showGrid控制 =========
+            display: true,
+            color: (context) => {
+              if (context.tick.value === 0) return '#333333'
+              return showGrid.value ? '#e5e7eb' : 'transparent'
+            },
             lineWidth: (context) => context.tick.value === 0 ? 1.8 : 0.8,
             drawTicks: false
           },
@@ -519,7 +537,11 @@ function draw() {
           title: { display: true, text: 'y', font: { size: 14 }, color: '#666' },
           ticks: { values: getIntegerTicks(), stepSize: 1, color: '#666', font: { size: 11 }, padding: 4 },
           grid: {
-            color: (context) => context.tick.value === 0 ? '#333333' : '#e5e7eb',
+            display: true,
+            color: (context) => {
+              if (context.tick.value === 0) return '#333333'
+              return showGrid.value ? '#e5e7eb' : 'transparent'
+            },
             lineWidth: (context) => context.tick.value === 0 ? 1.8 : 0.8,
             drawTicks: false
           },
@@ -528,8 +550,8 @@ function draw() {
       },
       plugins: {
         datalabels: { display: false },
-        legend: { 
-          display: true, 
+        legend: {
+          display: true,
           position: 'top',
           align: 'end',
           labels: {
@@ -549,9 +571,9 @@ function draw() {
             }
           }
         },
-        tooltip: { 
-          enabled: true, 
-          mode: 'nearest', 
+        tooltip: {
+          enabled: true,
+          mode: 'nearest',
           intersect: true,
           backgroundColor: 'rgba(0, 0, 0, 0.78)',
           titleFont: { size: 16, weight: 'bold' },
@@ -579,7 +601,7 @@ function draw() {
         }
       }
     }
-  })
+  });
 }
 
 onMounted(() => {
@@ -638,8 +660,15 @@ onUnmounted(() => {
 
 .toolbar-actions {
   display: flex;
+  align-items: center;
   gap: 6px;
   flex-wrap: wrap;
+}
+.canvas-size-set {
+  display:flex;
+  align-items:center;
+  font-size:13px;
+  color:#606266;
 }
 
 .function-item {
