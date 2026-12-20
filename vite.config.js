@@ -23,6 +23,11 @@ export default defineConfig({
   server: {
     fs: {
       allow: ['.']
+    },
+    // 预热所有页面组件：避免首次进入懒加载路由时才发现新的 Element Plus
+    // 按需样式依赖，导致 Vite 重新预构建依赖并触发一次整页刷新
+    warmup: {
+      clientFiles: ['./src/**/*.vue', './src/**/*.js']
     }
   }
 })

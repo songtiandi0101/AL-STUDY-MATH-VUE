@@ -153,12 +153,18 @@
         </el-form-item>
 
         <el-form-item label="题干" prop="content">
-          <el-input
-            v-model="formData.content"
-            type="textarea"
-            :rows="4"
-            placeholder="支持 Markdown / LaTeX"
-          />
+          <div style="width:100%">
+            <el-input
+              v-model="formData.content"
+              type="textarea"
+              :rows="4"
+              placeholder="支持 Markdown / LaTeX，如 **加粗**、行内公式 $x^2+1$、块级公式 $$...$$"
+            />
+            <div v-if="formData.content" class="math-preview-box">
+              <div class="preview-label">题干预览（Markdown + KaTeX）：</div>
+              <div class="preview-content md-body" v-html="renderMath(formData.content)"></div>
+            </div>
+          </div>
         </el-form-item>
 
         <el-form-item v-if="formData.hasImage === 1" label="题图链接">
@@ -197,11 +203,33 @@
         </el-form-item>
 
         <el-form-item label="答案" prop="answer">
-          <el-input v-model="formData.answer" type="textarea" :rows="2" placeholder="标准答案" />
+          <div style="width:100%">
+            <el-input
+              v-model="formData.answer"
+              type="textarea"
+              :rows="2"
+              placeholder="标准答案（支持 Markdown + LaTeX）"
+            />
+            <div v-if="(formData.answer || '').trim()" class="math-preview-box">
+              <div class="preview-label">答案预览（Markdown + KaTeX）：</div>
+              <div class="preview-content md-body" v-html="renderMath(formData.answer)"></div>
+            </div>
+          </div>
         </el-form-item>
 
         <el-form-item label="解析">
-          <el-input v-model="formData.analysis" type="textarea" :rows="3" placeholder="答案解析步骤" />
+          <div style="width:100%">
+            <el-input
+              v-model="formData.analysis"
+              type="textarea"
+              :rows="3"
+              placeholder="答案解析步骤（支持 Markdown + LaTeX）"
+            />
+            <div v-if="(formData.analysis || '').trim()" class="math-preview-box">
+              <div class="preview-label">解析预览（Markdown + KaTeX，一个句号一行）：</div>
+              <div class="preview-content md-body analysis-lines" v-html="renderAnalysis(formData.analysis)"></div>
+            </div>
+          </div>
         </el-form-item>
 
         <el-form-item label="来源">
@@ -349,9 +377,8 @@
 
 <script setup>
 import { ref, reactive, computed, onMounted, nextTick } from 'vue'
+import { renderMarkdownWithMath, renderAnalysisLines } from '@/utils/mathMarkdown'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import katex from 'katex'
-import 'katex/dist/katex.min.css'
 import {
   getQuestionListApi,
   addQuestionApi,
@@ -367,18 +394,11 @@ import {
 } from '@/api/questions/question'
 import { getKnowledgePointTreeApi } from '@/api/questions/knowledgePoint'
 
-// 渲染 LaTeX 的辅助函数
-const renderMath = (text) => {
-  if (!text) return ''
-  return text.replace(/(\$\$[\s\S]*?\$\$|\$[\s\S]*?\$)/g, (m) => {
-    const tex = m.startsWith('$$') ? m.slice(2, -2) : m.slice(1, -1)
-    try {
-      return katex.renderToString(tex, { throwOnError: false, displayMode: m.startsWith('$$') })
-    } catch (e) {
-      return m
-    }
-  })
-}
+// 渲染 LaTeX 的辅助函数（Markdown + LaTeX/KaTeX）
+const renderMath = (text) => renderMarkdownWithMath(text)
+
+// 解析预览：按句换行（一个句号一行）
+const renderAnalysis = (text) => renderAnalysisLines(text)
 
 /**
  * 解析后端返回的options json字符串为数组，容错
@@ -910,9 +930,49 @@ onMounted(() => {
 .analysis-item-actions { display: flex; align-items: center; gap: 4px; }
 .analysis-preview-row { display: flex; gap: 4px; font-size: 14px; line-height: 1.8; color: #303133; }
 .analysis-preview-label { flex: none; color: #606266; font-weight: 600; white-space: nowrap; }
-.analysis-preview-content { flex: 1; min-width: 0; white-space: pre-wrap; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.analysis-preview-content { flex: 1; min-width: 0; word-break: break-word; }
 .analysis-preview-content :deep(.katex) { font-size: 1.05em; }
+.analysis-preview-content :deep(p) { margin: 0 0 4px; }
+.analysis-preview-content :deep(ul),
+.analysis-preview-content :deep(ol) { margin: 2px 0 4px; padding-left: 20px; }
+.analysis-preview-content :deep(.katex-display) { margin: 6px 0; overflow-x: auto; overflow-y: hidden; }
+
 .analysis-empty { color: #909399; font-size: 14px; text-align: center; padding: 18px 0 6px; }
 .analysis-hint-row { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
 .analysis-hint-index { line-height: 32px; color: #606266; white-space: nowrap; font-size: 13px; }
+
+/* ==================== 题干/答案/解析 KaTeX 预览（编辑弹窗） ==================== */
+.math-preview-box {
+  margin-top: 8px;
+  padding: 10px 14px;
+  background-color: #f8f9fa;
+  border: 1px dashed #dcdfe6;
+  border-radius: 6px;
+  max-height: 300px;
+  overflow-y: auto;
+}
+.preview-label { font-size: 12px; color: #909399; margin-bottom: 5px; }
+.preview-content { font-size: 15px; color: #303133; line-height: 1.8; word-break: break-word; }
+.preview-content :deep(p) { margin: 0 0 8px; }
+.preview-content :deep(p:last-child) { margin-bottom: 0; }
+.analysis-lines :deep(p) { margin: 0 0 6px; padding-left: 12px; border-left: 3px solid #e4e7ed; }
+.analysis-lines :deep(p:last-child) { margin-bottom: 0; }
+.preview-content :deep(ul),
+.preview-content :deep(ol) { margin: 4px 0 8px; padding-left: 22px; }
+.preview-content :deep(h1),
+.preview-content :deep(h2),
+.preview-content :deep(h3),
+.preview-content :deep(h4) { margin: 10px 0 6px; font-weight: 600; }
+.preview-content :deep(h1) { font-size: 20px; }
+.preview-content :deep(h2) { font-size: 18px; }
+.preview-content :deep(h3) { font-size: 16px; }
+.preview-content :deep(pre) { margin: 8px 0; padding: 10px 12px; background: #f4f4f5; border-radius: 4px; overflow-x: auto; }
+.preview-content :deep(code) { padding: 1px 4px; background: #f4f4f5; border-radius: 3px; font-family: Consolas, Menlo, monospace; font-size: 0.9em; }
+.preview-content :deep(pre code) { padding: 0; background: transparent; }
+.preview-content :deep(blockquote) { margin: 8px 0; padding: 2px 12px; color: #606266; border-left: 4px solid #dcdfe6; }
+.preview-content :deep(table) { border-collapse: collapse; margin: 8px 0; }
+.preview-content :deep(th),
+.preview-content :deep(td) { border: 1px solid #dcdfe6; padding: 4px 10px; }
+.preview-content :deep(hr) { border: none; border-top: 1px solid #ebeef5; margin: 12px 0; }
+.preview-content :deep(.katex-display) { margin: 10px 0; overflow-x: auto; overflow-y: hidden; }
 </style>

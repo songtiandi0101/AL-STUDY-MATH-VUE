@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <div class="knowledge-point-container">
     <el-card>
       <!-- 查询区域 -->
@@ -43,10 +43,13 @@
             {{ formatTime(scope.row.createTime) }}
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="260" fixed="right">
+        <el-table-column label="操作" width="340" fixed="right">
           <template #default="scope">
             <el-button size="small" type="success" @click="openAddDialog(scope.row)">
               新增子级
+            </el-button>
+            <el-button size="small" type="info" @click="openDetailDialog(scope.row)">
+              查看详情
             </el-button>
             <el-button size="small" type="primary" @click="openEditDialog(scope.row)">
               编辑
@@ -66,7 +69,7 @@
     <el-dialog
       v-model="dialogVisible"
       :title="formData.id ? '编辑知识点' : '新增知识点'"
-      width="520px"
+      width="720px"
       destroy-on-close
     >
       <el-form ref="formRef" :model="formData" :rules="formRules" label-width="100px">
@@ -101,11 +104,81 @@
             （数字越小越靠前）
           </span>
         </el-form-item>
+
+        <!-- 知识点详情（Markdown + LaTeX） -->
+        <el-form-item label="知识点详情" prop="description">
+          <div style="width:100%">
+            <el-input
+              v-model="formData.description"
+              type="textarea"
+              :rows="6"
+              placeholder="支持 Markdown + LaTeX，如 **加粗**、- 列表、行内公式 $x^2+1$、块级公式 $$...$$"
+            />
+            <div v-if="formData.description" class="math-preview-box">
+              <div class="preview-label">KaTeX 预览：</div>
+              <div class="preview-content" v-html="renderMarkdownWithMath(formData.description)"></div>
+            </div>
+          </div>
+        </el-form-item>
+
+        <!-- 公式与推导演化（LaTeX） -->
+        <el-form-item label="公式与推导" prop="formula">
+          <div style="width:100%">
+            <el-input
+              v-model="formData.formula"
+              type="textarea"
+              :rows="5"
+              placeholder="支持 LaTeX，行内公式 $...$，块级公式 $$...$$ 或直接写不带定界符的公式"
+            />
+            <div v-if="(formData.formula || '').trim()" class="math-preview-box">
+              <div class="preview-label">KaTeX 预览：</div>
+              <div class="preview-content" v-html="renderFormula(formData.formula)"></div>
+            </div>
+          </div>
+        </el-form-item>
       </el-form>
 
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
         <el-button type="primary" @click="submitForm">确定</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 知识点详情弹窗（KaTeX 预览） -->
+    <el-dialog
+      v-model="detailVisible"
+      :title="`知识点详情 - ${detailData.name || ''}`"
+      width="760px"
+      destroy-on-close
+    >
+      <div v-loading="detailLoading" class="kp-detail">
+        <template v-if="detailData.name">
+          <div class="detail-section">
+            <div class="detail-title">基本信息</div>
+            <el-descriptions :column="2" border size="small">
+              <el-descriptions-item label="知识点名称">{{ detailData.name }}</el-descriptions-item>
+              <el-descriptions-item label="层级">{{ detailData.level }}</el-descriptions-item>
+              <el-descriptions-item label="排序">{{ detailData.sortOrder }}</el-descriptions-item>
+              <el-descriptions-item label="创建时间">{{ formatTime(detailData.createTime) }}</el-descriptions-item>
+            </el-descriptions>
+          </div>
+
+          <div class="detail-section">
+            <div class="detail-title">知识点详情</div>
+            <div v-if="detailData.description" class="md-body" v-html="detailDescHtml"></div>
+            <el-empty v-else description="暂无知识点详情" :image-size="60" />
+          </div>
+
+          <div class="detail-section">
+            <div class="detail-title">公式与推导演化</div>
+            <div v-if="detailFormulaHtml" class="formula-body" v-html="detailFormulaHtml"></div>
+            <el-empty v-else description="暂无公式与推导" :image-size="60" />
+          </div>
+        </template>
+      </div>
+      <template #footer>
+        <el-button type="primary" @click="openEditDialog(detailData)">编辑</el-button>
+        <el-button @click="detailVisible = false">关闭</el-button>
       </template>
     </el-dialog>
   </div>
@@ -114,6 +187,7 @@
 <script setup>
 import { ref, reactive, computed, nextTick, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { renderMarkdownWithMath, renderFormula } from '@/utils/mathMarkdown'
 import {
   getKnowledgePointTreeApi,
   getKnowledgePointByIdApi,
@@ -216,6 +290,56 @@ const toggleExpandAll = () => {
   })
 }
 
+// ==================== 详情弹窗 ====================
+
+const detailVisible = ref(false)
+const detailLoading = ref(false)
+const detailData = reactive({
+  id: null,
+  name: '',
+  level: 1,
+  sortOrder: 1,
+  createTime: '',
+  description: '',
+  formula: ''
+})
+
+const detailDescHtml = computed(() => renderMarkdownWithMath(detailData.description))
+const detailFormulaHtml = computed(() => renderFormula(detailData.formula))
+
+const clearDetailData = () => {
+  detailData.id = null
+  detailData.name = ''
+  detailData.level = 1
+  detailData.sortOrder = 1
+  detailData.createTime = ''
+  detailData.description = ''
+  detailData.formula = ''
+}
+
+const openDetailDialog = async (row) => {
+  clearDetailData()
+  detailVisible.value = true
+  detailLoading.value = true
+  try {
+    const res = await getKnowledgePointByIdApi(row.id)
+    if (res) {
+      detailData.id = res.id
+      detailData.name = res.name || ''
+      detailData.level = res.level ?? 1
+      detailData.sortOrder = res.sortOrder ?? 1
+      detailData.createTime = res.createTime || ''
+      detailData.description = res.description || ''
+      detailData.formula = res.formula || ''
+    }
+  } catch (err) {
+    ElMessage.error({ message: '加载详情失败', offset: 20 })
+    console.error(err)
+  } finally {
+    detailLoading.value = false
+  }
+}
+
 // ==================== 弹窗/表单 ====================
 
 const dialogVisible = ref(false)
@@ -226,7 +350,9 @@ const formData = reactive({
   parentId: 0,
   name: '',
   level: 1,
-  sortOrder: 1
+  sortOrder: 1,
+  description: '',
+  formula: ''
 })
 
 const formRules = reactive({
@@ -241,6 +367,8 @@ const resetForm = () => {
   formData.name = ''
   formData.level = 1
   formData.sortOrder = 1
+  formData.description = ''
+  formData.formula = ''
 }
 
 /**
@@ -271,6 +399,8 @@ const openEditDialog = async (row) => {
       formData.name = res.name
       formData.level = res.level
       formData.sortOrder = res.sortOrder
+      formData.description = res.description || ''
+      formData.formula = res.formula || ''
     }
   } catch (err) {
     ElMessage.error({ message: '加载详情失败', offset: 20 })
@@ -293,7 +423,9 @@ const doSubmit = async () => {
       parentId: formData.parentId === null || formData.parentId === undefined ? 0 : formData.parentId,
       name: formData.name,
       level: formData.level,
-      sortOrder: formData.sortOrder
+      sortOrder: formData.sortOrder,
+      description: formData.description,
+      formula: formData.formula
     }
 
     let res
@@ -363,5 +495,230 @@ onMounted(() => {
 <style scoped>
 .knowledge-point-container {
   padding: 20px;
+}
+
+/* ==================== KaTeX 预览（表单内） ==================== */
+.math-preview-box {
+  margin-top: 10px;
+  padding: 10px 15px;
+  background-color: #f8f9fa;
+  border: 1px dashed #dcdfe6;
+  border-radius: 6px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.preview-label {
+  font-size: 12px;
+  color: #909399;
+  margin-bottom: 5px;
+}
+
+.preview-content {
+  font-size: 15px;
+  color: #303133;
+  line-height: 1.8;
+  word-break: break-word;
+}
+
+.preview-content :deep(p) {
+  margin: 0 0 8px;
+}
+
+.preview-content :deep(ul),
+.preview-content :deep(ol) {
+  margin: 4px 0 8px;
+  padding-left: 22px;
+}
+
+.preview-content :deep(h1),
+.preview-content :deep(h2),
+.preview-content :deep(h3),
+.preview-content :deep(h4) {
+  margin: 10px 0 6px;
+  font-weight: 600;
+}
+
+.preview-content :deep(h1) { font-size: 20px; }
+.preview-content :deep(h2) { font-size: 18px; }
+.preview-content :deep(h3) { font-size: 16px; }
+
+.preview-content :deep(pre) {
+  margin: 8px 0;
+  padding: 10px 12px;
+  background: #f4f4f5;
+  border-radius: 4px;
+  overflow-x: auto;
+}
+
+.preview-content :deep(code) {
+  padding: 1px 4px;
+  background: #f4f4f5;
+  border-radius: 3px;
+  font-family: Consolas, Menlo, monospace;
+  font-size: 0.9em;
+}
+
+.preview-content :deep(pre code) {
+  padding: 0;
+  background: transparent;
+}
+
+.preview-content :deep(blockquote) {
+  margin: 8px 0;
+  padding: 2px 12px;
+  color: #606266;
+  border-left: 4px solid #dcdfe6;
+}
+
+.preview-content :deep(table) {
+  border-collapse: collapse;
+  margin: 8px 0;
+}
+
+.preview-content :deep(th),
+.preview-content :deep(td) {
+  border: 1px solid #dcdfe6;
+  padding: 4px 10px;
+}
+
+.preview-content :deep(.katex-display) {
+  margin: 10px 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+/* ==================== 详情弹窗 ==================== */
+.kp-detail {
+  max-height: 70vh;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.detail-section {
+  margin-bottom: 18px;
+}
+
+.detail-section:last-child {
+  margin-bottom: 0;
+}
+
+.detail-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: #303133;
+  margin-bottom: 10px;
+  padding-left: 8px;
+  border-left: 3px solid #409eff;
+  line-height: 1.2;
+}
+
+.md-body,
+.formula-body {
+  font-size: 15px;
+  color: #303133;
+  line-height: 1.85;
+  word-break: break-word;
+}
+
+.md-body :deep(p),
+.formula-body :deep(p) {
+  margin: 0 0 8px;
+}
+
+.md-body :deep(ul),
+.md-body :deep(ol),
+.formula-body :deep(ul),
+.formula-body :deep(ol) {
+  margin: 4px 0 10px;
+  padding-left: 24px;
+}
+
+.md-body :deep(li),
+.formula-body :deep(li) {
+  margin: 2px 0;
+}
+
+.md-body :deep(h1),
+.md-body :deep(h2),
+.md-body :deep(h3),
+.md-body :deep(h4),
+.formula-body :deep(h1),
+.formula-body :deep(h2),
+.formula-body :deep(h3),
+.formula-body :deep(h4) {
+  margin: 12px 0 8px;
+  font-weight: 600;
+  color: #303133;
+}
+
+.md-body :deep(h1), .formula-body :deep(h1) { font-size: 20px; }
+.md-body :deep(h2), .formula-body :deep(h2) { font-size: 18px; }
+.md-body :deep(h3), .formula-body :deep(h3) { font-size: 16px; }
+
+.md-body :deep(pre),
+.formula-body :deep(pre) {
+  margin: 8px 0;
+  padding: 10px 12px;
+  background: #f4f4f5;
+  border-radius: 4px;
+  overflow-x: auto;
+}
+
+.md-body :deep(code),
+.formula-body :deep(code) {
+  padding: 1px 4px;
+  background: #f4f4f5;
+  border-radius: 3px;
+  font-family: Consolas, Menlo, monospace;
+  font-size: 0.9em;
+}
+
+.md-body :deep(pre code),
+.formula-body :deep(pre code) {
+  padding: 0;
+  background: transparent;
+}
+
+.md-body :deep(blockquote),
+.formula-body :deep(blockquote) {
+  margin: 8px 0;
+  padding: 2px 12px;
+  color: #606266;
+  border-left: 4px solid #dcdfe6;
+}
+
+.md-body :deep(table),
+.formula-body :deep(table) {
+  border-collapse: collapse;
+  margin: 8px 0;
+}
+
+.md-body :deep(th),
+.md-body :deep(td),
+.formula-body :deep(th),
+.formula-body :deep(td) {
+  border: 1px solid #dcdfe6;
+  padding: 4px 10px;
+}
+
+.md-body :deep(hr),
+.formula-body :deep(hr) {
+  border: none;
+  border-top: 1px solid #ebeef5;
+  margin: 12px 0;
+}
+
+.md-body :deep(.katex-display),
+.formula-body :deep(.katex-display) {
+  margin: 12px 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.formula-body :deep(.katex-display) {
+  padding: 10px 12px;
+  background: #f8f9fa;
+  border-radius: 6px;
 }
 </style>
